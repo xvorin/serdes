@@ -6,18 +6,16 @@
 namespace xvorin::serdes {
 
 template <typename T>
-EnumParameter<T>::TraitedParameter(std::string subkey, size_t offset,
-    std::string comment, informant inform, std::string verinfo)
-    : Parameter(std::move(subkey), ParameterType::PT_ENUM, typeid(T), offset, std::move(comment), std::move(verinfo))
-    , inform(std::move(inform))
+EnumParameter<T>::TraitedParameter(std::string subkey, size_t offset, ParameterAttributes attris)
+    : Parameter(std::move(subkey), ParameterType::PT_ENUM, typeid(T), offset, std::move(attris))
 {
     serdes_ = std::make_shared<MultiSerdes<T>>(*this);
 }
 
 template <typename T>
-std::shared_ptr<Parameter> EnumParameter<T>::clone(std::string newkey, size_t newoffset) const
+std::shared_ptr<Parameter> EnumParameter<T>::clone(std::string newkey, size_t newoffset, const ParameterAttributes* attris) const
 {
-    auto cloned = std::make_shared<EnumParameter<T>>(std::move(newkey), newoffset, comment, inform, verinfo);
+    auto cloned = std::make_shared<EnumParameter<T>>(std::move(newkey), newoffset, attris ? *attris : this->attris);
     cloned->parent = parent;
     cloned->value = value;
     cloned->enum_mapping = enum_mapping;
@@ -68,8 +66,8 @@ std::string EnumParameter<T>::debug_self() const
     }
     ss << "]";
 
-    if (!comment.empty()) {
-        ss << " #" << comment;
+    if (!attris.comment.empty()) {
+        ss << " #" << attris.comment;
     }
     return ss.str();
 }

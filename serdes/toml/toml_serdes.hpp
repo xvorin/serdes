@@ -42,7 +42,7 @@ class TomlSerdes<T, typename std::enable_if<is_basic<T>::value && !is_extension_
         auto& tout = (*static_cast<::toml::ordered_value*>(out));
         assign(tout, parameter->value, typename std::is_floating_point<T>::type());
 
-        detail::append_comment(tout, parameter->comment);
+        detail::append_comment(tout, parameter->attris.comment);
     }
 
 private:
@@ -107,7 +107,7 @@ class TomlSerdes<T, typename std::enable_if<std::is_same<T, buffer>::value>::typ
         auto& tout = (*static_cast<::toml::ordered_value*>(out));
         tout = base64_encode(parameter->value);
 
-        detail::append_comment(tout, parameter->comment);
+        detail::append_comment(tout, parameter->attris.comment);
     }
 
     virtual void deserialize(std::shared_ptr<Parameter> p, const void* in) override
@@ -130,7 +130,7 @@ class TomlSerdes<T, typename std::enable_if<std::is_same<T, envar>::value>::type
         auto& tout = (*static_cast<::toml::ordered_value*>(out));
         tout = parameter->value.original();
 
-        detail::append_comment(tout, parameter->comment);
+        detail::append_comment(tout, parameter->attris.comment);
     }
 
     virtual void deserialize(std::shared_ptr<Parameter> p, const void* in) override
@@ -153,7 +153,7 @@ class TomlSerdes<T, typename std::enable_if<is_enum<T>::value>::type> : public S
         auto& tout = (*static_cast<::toml::ordered_value*>(out));
         tout = Converter<T>::to_string(parameter->value);
 
-        detail::append_comment(tout, parameter->comment);
+        detail::append_comment(tout, parameter->attris.comment);
     }
 
     virtual void deserialize(std::shared_ptr<Parameter> p, const void* in) override
@@ -180,7 +180,7 @@ public:
             child->serialize(&tchild);
         }
 
-        detail::append_comment(tout, p->comment);
+        detail::append_comment(tout, p->attris.comment);
     }
 
     virtual void deserialize(std::shared_ptr<Parameter> p, const void* in) override
@@ -214,7 +214,7 @@ class TomlSerdes<T, typename std::enable_if<is_subtree<T>::value>::type> : publi
                 parameter->save(parameter->profile()->serdes_type);
             }
             tout = parameter->path; // 默认: 输出路径字符串
-            detail::append_comment(tout, parameter->comment);
+            detail::append_comment(tout, parameter->attris.comment);
             return;
         }
 
@@ -252,8 +252,8 @@ class TomlSerdes<T, typename std::enable_if<is_sequence<T>::value>::type> : publ
             tout.as_array().push_back(tchild);
         }
 
-        // if (!parameter->comment.empty()) {
-        //     tout.comments().push_back(parameter->comment);
+        // if (!parameter->attris.comment.empty()) {
+        //     tout.comments().push_back(parameter->attris.comment);
         // }
     }
 
@@ -292,7 +292,7 @@ class TomlSerdes<T, typename std::enable_if<is_map<T>::value>::type> : public Se
             child->serialize(&tchild);
         }
 
-        detail::append_comment(tout, parameter->comment);
+        detail::append_comment(tout, parameter->attris.comment);
     }
 
     virtual void deserialize(std::shared_ptr<Parameter> p, const void* in) override
@@ -331,7 +331,7 @@ class TomlSerdes<T, typename std::enable_if<is_set<T>::value>::type> : public Se
             tout.as_array().push_back(tchild);
         }
 
-        detail::append_comment(tout, parameter->comment);
+        detail::append_comment(tout, parameter->attris.comment);
     }
 
     virtual void deserialize(std::shared_ptr<Parameter> p, const void* in) override

@@ -9,16 +9,15 @@ template <typename T>
 struct TraitedParameter<T, typename std::enable_if<is_object<T>::value>::type> : public Composite<T> {
     using subtype = T;
 
-    TraitedParameter(std::string subkey, size_t offset, std::string comment,
-        typename Composite<T>::informant inform, std::string verinfo)
-        : Composite<T>(std::move(subkey), typeid(subtype), offset, std::move(comment), std::move(inform), std::move(verinfo))
+    TraitedParameter(std::string subkey, size_t offset, ParameterAttributes attris)
+        : Composite<T>(std::move(subkey), typeid(subtype), offset, std::move(attris))
     {
         this->sort_children_strategy = sort_parameter_by_offset;
     }
 
-    virtual std::shared_ptr<Parameter> clone(std::string newkey, size_t newoffset) const override
+    virtual std::shared_ptr<Parameter> clone(std::string newkey, size_t newoffset, const ParameterAttributes* attris = nullptr) const override
     {
-        auto cloned = std::make_shared<TraitedParameter<T>>(std::move(newkey), newoffset, this->comment, this->inform, this->verinfo);
+        auto cloned = std::make_shared<TraitedParameter<T>>(std::move(newkey), newoffset, attris ? *attris : this->attris);
         cloned->parent = this->parent;
         cloned->bases = this->bases;
 
@@ -79,8 +78,8 @@ struct TraitedParameter<T, typename std::enable_if<is_object<T>::value>::type> :
         }
         ss << "]";
 
-        if (!this->comment.empty()) {
-            ss << " #" << this->comment;
+        if (!this->attris.comment.empty()) {
+            ss << " #" << this->attris.comment;
         }
         return ss.str();
     }

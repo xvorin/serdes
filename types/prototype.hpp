@@ -5,6 +5,27 @@
 
 namespace xvorin::serdes {
 
+// ============================================================================
+// 原型体系的两层结构与属性传递(理解 create_parameter 的前提):
+//
+// 注册期形成两棵互不相同的"类型原型"树:
+//   父类型原型:  children = 成员槽位(携带 DEFINE_PARAM 的 comment/verinfo/confirmer)
+//   成员类型原型: children = 嵌套成员的槽位 / enum_mapping; 槽位属性恒为空
+//   (属性是 [父,成员槽位] 维度的——同一类型可作多个父的成员且属性各异, 故不能挂在类型上)
+//
+// 建树期对 OBJECT/ENUM 成员不能直接 clone 成员槽位, 必须按"成员类型的原型"重建, 原因:
+//   1. object: 成员槽位节点没有 children(嵌套成员注册在成员类型的原型上),
+//      直接 clone 出来是空壳, 必须到成员类型的原型嫁接完整子树;
+//   2. enum: 槽位上的 enum_mapping 是注册时刻的快照, DEFINE_ENUM 可能在其他 TU
+//      稍后注册(静态初始化顺序不保证), 按类型原型重建才能拿到运行期完整映射。
+//
+// 而成员类型的原型槽位属性恒为空, 因此重建时必须把成员槽位的属性经 attris
+// 参数在构造期传入——否则 comment/verinfo 丢失、confirmer 不生效(校验器/回调
+// 在构造时初始化)。回归用例: test_enum_verinfo / test_member_inform。
+//
+// 其余 clone 场景(根节点/容器元素/指针内部节点/subtree 与基类成员嫁接)属性与
+// 节点同源, attris 保持 nullptr 即可。
+// ============================================================================
 struct ParameterPrototype {
 public:
     static std::shared_ptr<Parameter> create_parameter(const ParameterDetailType& type)
@@ -19,14 +40,14 @@ public:
     }
 
     static std::shared_ptr<Parameter> create_parameter(const ParameterDetailType& type, const std::string& newkey,
-        std::shared_ptr<Parameter> parent, size_t offset)
+        std::shared_ptr<Parameter> parent, size_t offset, const ParameterAttributes* attris = nullptr)
     {
         auto proto = ParameterPrototype::query_prototype(type);
         if (!proto) {
             throw PrototypeNotFound(Parameter::readable_detail_type(type) + " for " + newkey);
         }
 
-        std::shared_ptr<Parameter> created = proto->clone(newkey, offset);
+        std::shared_ptr<Parameter> created = proto->clone(newkey, offset, attris);
         created->parent = parent;
 
         if (created->type != ParameterType::PT_OBJECT) {
@@ -41,10 +62,9 @@ public:
                 continue;
             }
 
-            auto nchild = ParameterPrototype::create_parameter(ochild->detail, ochild->subkey, created, ochild->offset);
-            const_cast<std::string&>(nchild->comment) = (nchild->comment.size() > ochild->comment.size()) ? nchild->comment : ochild->comment;
-            const_cast<std::string&>(nchild->verinfo) = (nchild->verinfo.size() > ochild->verinfo.size()) ? nchild->verinfo : ochild->verinfo;
-
+            // object/enum 成员按类型原型重建(enum 映射取运行期完整快照),
+            // 注册成员 ochild 的属性在构造期传入(校验器/回调由此生效)
+            auto nchild = ParameterPrototype::create_parameter(ochild->detail, ochild->subkey, created, ochild->offset, &ochild->attributes());
             ochild.swap(nchild);
         }
 

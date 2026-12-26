@@ -40,7 +40,7 @@ class StructSerdes<T, typename std::enable_if<is_basic<T>::value>::type> : publi
 public:
     virtual void init(const Parameter& owner) override
     {
-        validator.parse_verification_info(owner.verinfo);
+        validator.parse_verification_info(owner.attris.verinfo);
     }
 
 private:
@@ -63,14 +63,14 @@ private:
             return;
         }
 
-        if (!parameter->inform) {
+        if (!parameter->attris.confirmer) {
             sout = parameter->value;
             parameter->inform_ancestor(parameter->index(), ParameterInformType::PIT_CHANGE,
                 std::const_pointer_cast<Parameter>(p));
             return;
         }
 
-        if (parameter->inform(parameter->index(), sout, parameter->value)) {
+        if (parameter->attris.confirmer(parameter->index(), &sout, &parameter->value)) {
             sout = parameter->value;
             parameter->inform_ancestor(parameter->index(), ParameterInformType::PIT_CHANGE,
                 std::const_pointer_cast<Parameter>(p));
@@ -97,7 +97,7 @@ class StructSerdes<T, typename std::enable_if<is_enum<T>::value>::type> : public
 public:
     virtual void init(const Parameter& owner) override
     {
-        validator.parse_verification_info(owner.verinfo);
+        validator.parse_verification_info(owner.attris.verinfo);
     }
 
 private:
@@ -120,14 +120,14 @@ private:
             return;
         }
 
-        if (!parameter->inform) {
+        if (!parameter->attris.confirmer) {
             sout = parameter->value;
             parameter->inform_ancestor(parameter->index(), ParameterInformType::PIT_CHANGE,
                 std::const_pointer_cast<Parameter>(p));
             return;
         }
 
-        if (parameter->inform(parameter->index(), sout, parameter->value)) {
+        if (parameter->attris.confirmer(parameter->index(), &sout, &parameter->value)) {
             sout = parameter->value;
             parameter->inform_ancestor(parameter->index(), ParameterInformType::PIT_CHANGE,
                 std::const_pointer_cast<Parameter>(p));

@@ -13,17 +13,15 @@ struct TraitedParameter<T, typename std::enable_if<is_smart_ptr<T>::value>::type
     using informant = std::function<void(const std::string&, ParameterInformType pit,
         const std::shared_ptr<Parameter>& node)>;
 
-    TraitedParameter(std::string subkey, size_t offset,
-        std::string comment, informant inform, std::string verinfo)
-        : Parameter(std::move(subkey), ParameterType::PT_PTR, typeid(subtype), offset, std::move(comment), std::move(verinfo))
-        , inform(std::move(inform))
+    TraitedParameter(std::string subkey, size_t offset, ParameterAttributes attris)
+        : Parameter(std::move(subkey), ParameterType::PT_PTR, typeid(subtype), offset, std::move(attris))
     {
         serdes_ = std::make_shared<MultiSerdes<T>>(*this);
     }
 
-    virtual std::shared_ptr<Parameter> clone(std::string newkey, size_t newoffset) const override
+    virtual std::shared_ptr<Parameter> clone(std::string newkey, size_t newoffset, const ParameterAttributes* attris = nullptr) const override
     {
-        auto cloned = std::make_shared<TraitedParameter<T>>(std::move(newkey), newoffset, comment, inform, verinfo);
+        auto cloned = std::make_shared<TraitedParameter<T>>(std::move(newkey), newoffset, attris ? *attris : this->attris);
         cloned->parent = parent;
         if (value) {
             cloned->value = value->clone(value->subkey, value->offset);
@@ -68,8 +66,8 @@ struct TraitedParameter<T, typename std::enable_if<is_smart_ptr<T>::value>::type
     virtual void inform_ancestor(const std::string& index, ParameterInformType pit,
         const std::shared_ptr<Parameter>& node) const override
     {
-        if (inform) {
-            inform(index, pit, node);
+        if (attris.announcer) {
+            attris.announcer(index, pit, node);
         }
         auto p = parent.lock();
         if (p) {
@@ -86,8 +84,8 @@ struct TraitedParameter<T, typename std::enable_if<is_smart_ptr<T>::value>::type
     {
         std::stringstream ss;
         ss << (value ? "" : " = nullptr") << " [" + this->readable_detail_type() + "]";
-        if (!comment.empty()) {
-            ss << " #" << comment;
+        if (!attris.comment.empty()) {
+            ss << " #" << attris.comment;
         }
         return ss.str();
     }
@@ -105,7 +103,6 @@ struct TraitedParameter<T, typename std::enable_if<is_smart_ptr<T>::value>::type
 
 public:
     std::shared_ptr<Parameter> value;
-    informant inform;
 
 private:
     std::shared_ptr<MultiSerdes<T>> serdes_;

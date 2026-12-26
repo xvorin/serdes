@@ -20,17 +20,16 @@ template <typename T>
 struct TraitedParameter<subtree<T>, typename std::enable_if<is_subtree<subtree<T>>::value>::type> : public Composite<subtree<T>>, public Subtree {
     using subtype = subtree<T>;
 
-    TraitedParameter(std::string subkey, size_t offset, std::string comment,
-        typename Composite<subtree<T>>::informant inform, std::string verinfo)
-        : Composite<subtree<T>>(std::move(subkey), typeid(subtype), offset, std::move(comment), std::move(inform), std::move(verinfo))
+    TraitedParameter(std::string subkey, size_t offset, ParameterAttributes attris)
+        : Composite<subtree<T>>(std::move(subkey), typeid(subtype), offset, std::move(attris))
     {
         this->sort_children_strategy = sort_parameter_by_offset;
         subtree_serdes_ = std::make_shared<MultiSerdes<T>>(*this); // 按被引用类型 T 做内容读写
     }
 
-    virtual std::shared_ptr<Parameter> clone(std::string newkey, size_t newoffset) const override
+    virtual std::shared_ptr<Parameter> clone(std::string newkey, size_t newoffset, const ParameterAttributes* attris = nullptr) const override
     {
-        auto cloned = std::make_shared<TraitedParameter<subtree<T>>>(std::move(newkey), newoffset, this->comment, this->inform, this->verinfo);
+        auto cloned = std::make_shared<TraitedParameter<subtree<T>>>(std::move(newkey), newoffset, attris ? *attris : this->attris);
         cloned->parent = this->parent;
         cloned->path = this->path;
 
@@ -263,8 +262,8 @@ struct TraitedParameter<subtree<T>, typename std::enable_if<is_subtree<subtree<T
     {
         std::stringstream ss;
         ss << " size = " << this->children().size() << " path = " << path << " [" + this->readable_detail_type() + "]";
-        if (!this->comment.empty()) {
-            ss << " #" << this->comment;
+        if (!this->attris.comment.empty()) {
+            ss << " #" << this->attris.comment;
         }
         return ss.str();
     }

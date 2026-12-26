@@ -7,18 +7,16 @@
 namespace xvorin::serdes {
 
 template <typename T>
-BasicParameter<T>::TraitedParameter(std::string subkey, size_t offset,
-    std::string comment, informant inform, std::string verinfo)
-    : Parameter(std::move(subkey), ParameterType::PT_BASIC, typeid(T), offset, std::move(comment), std::move(verinfo))
-    , inform(std::move(inform))
+BasicParameter<T>::TraitedParameter(std::string subkey, size_t offset, ParameterAttributes attris)
+    : Parameter(std::move(subkey), ParameterType::PT_BASIC, typeid(T), offset, std::move(attris))
 {
     serdes_ = std::make_shared<MultiSerdes<T>>(*this);
 }
 
 template <typename T>
-std::shared_ptr<Parameter> BasicParameter<T>::clone(std::string newkey, size_t newoffset) const
+std::shared_ptr<Parameter> BasicParameter<T>::clone(std::string newkey, size_t newoffset, const ParameterAttributes* attris) const
 {
-    auto cloned = std::make_shared<BasicParameter<T>>(std::move(newkey), newoffset, comment, inform, verinfo);
+    auto cloned = std::make_shared<BasicParameter<T>>(std::move(newkey), newoffset, attris ? *attris : this->attris);
     cloned->parent = parent;
     cloned->value = value;
     return cloned;
@@ -57,8 +55,8 @@ std::string BasicParameter<T>::debug_self() const
 {
     std::stringstream ss;
     ss << " = " << Converter<T>::to_string(value) << " [" + this->readable_detail_type() + "]";
-    if (!comment.empty()) {
-        ss << " #" << comment;
+    if (!attris.comment.empty()) {
+        ss << " #" << attris.comment;
     }
     return ss.str();
 }

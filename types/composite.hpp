@@ -17,9 +17,9 @@ public:
         const std::shared_ptr<Parameter>& node)>;
 
 public:
-    Composite(std::string subkey, ParameterDetailType detail, size_t offset, std::string comment, informant inform, std::string verinfo);
+    Composite(std::string subkey, ParameterDetailType detail, size_t offset, ParameterAttributes attris);
 
-    virtual std::shared_ptr<Parameter> clone(std::string newkey, size_t newoffset) const override;
+    virtual std::shared_ptr<Parameter> clone(std::string newkey, size_t newoffset, const ParameterAttributes* attris = nullptr) const override;
 
     virtual void serialize(void* out) const override;
     virtual void deserialize(const void* in) override;
@@ -38,8 +38,6 @@ public:
     virtual std::list<std::shared_ptr<Parameter>> sorted_children(SortCompareCallback cb = nullptr) const override;
 
 public:
-    const informant inform;
-
 protected:
     SortCompareCallback sort_children_strategy;
 

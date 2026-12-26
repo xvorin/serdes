@@ -24,9 +24,11 @@ DEFINE_PARAM(TCommentRoot, a, "第一行\n第二行")
 DEFINE_PARAM(TCommentRoot, b, "b注释")
 HIDDEN_PARAM(TCommentRoot, b)
 
-// TODO(待定稿): enum 成员 verinfo 校验与 object/enum 成员 inform 回调的回归用例
-// 暂缓 —— create_parameter 按类型原型重建时"构造后合并 verinfo/丢弃 inform"的两个缺陷修复方案待定,
-// 决策后按所选方案(hooks 或构造期传属性)恢复 test_enum_verinfo / test_member_inform
+// 枚举校验: verinfo 限定取值 0/2(回归: create_parameter 按类型原型重建时 verinfo 曾在校验器初始化后才合并)
+struct TEnumValid {
+    TColor c = TColor::RED;
+};
+DEFINE_PARAM(TEnumValid, c, "c", nullptr, "0,2")
 
 // XML 特殊 key 的 map(数字开头/中文, 非法标签名 -> param + name 属性)
 struct TXmlKeyRoot {
@@ -43,6 +45,28 @@ struct TByteRoot {
 DEFINE_PARAM(TByteRoot, i8, "i8")
 DEFINE_PARAM(TByteRoot, ui8, "ui8")
 DEFINE_PARAM(TByteRoot, s, "s")
+
+// object/enum 成员上的 inform 回调(回归: create_parameter 按类型原型重建时曾把回调丢弃)
+static std::vector<std::string> g_member_events;
+static void on_leaf_inform(const std::string& index, ParameterInformType pit, const std::shared_ptr<Parameter>&)
+{
+    const char* name = (pit == ParameterInformType::PIT_CREATE) ? "create"
+        : (pit == ParameterInformType::PIT_REMOVE)              ? "remove"
+                                                                : "change";
+    g_member_events.push_back(std::string(name) + ":" + index);
+}
+static bool on_color_inform(const std::string& index, TColor, TColor)
+{
+    g_member_events.push_back("cb:" + index);
+    return true;
+}
+
+struct TMemberInformRoot {
+    TLeaf leaf;
+    TColor color = TColor::RED;
+};
+DEFINE_PARAM(TMemberInformRoot, leaf, "leaf", on_leaf_inform)
+DEFINE_PARAM(TMemberInformRoot, color, "color", on_color_inform)
 
 // ---- 字符串 -> 数值解析(修复回归: 单字节整型按字符解析 / 尾部垃圾静默截断) ----
 
@@ -245,6 +269,45 @@ static void test_container_edit_and_roundtrip()
     auto ep5 = create<TStl>("s5");
     ep5->from_xml(ep->to_xml());
     CHECK(ep5->value().uss.size() == 2);
+}
+
+// ---- 枚举 verinfo 校验(回归: 曾因 verinfo 构造后才合并而整体失效) ----
+
+static void test_enum_verinfo()
+{
+    auto ep = create<TEnumValid>("e");
+    ep->set("e.c", "RED");
+    CHECK(ep->get<TColor>("e.c") == TColor::RED);
+    ep->set("e.c", "BLUE"); // 2 在 {0,2} 内
+    CHECK(ep->get<TColor>("e.c") == TColor::BLUE);
+    CHECK_THROW(ep->set("e.c", "GREEN"), ViolationException); // 1 不在 {0,2} 内
+}
+
+// ---- object/enum 成员的 inform 回调(回归: 曾被 create_parameter 静默丢弃) ----
+
+static void test_member_inform()
+{
+    g_member_events.clear();
+    auto ep = create<TMemberInformRoot>("m");
+    ep->enable_inform(true);
+
+    ep->set("m.leaf.x", "5");
+    bool leaf_event = false;
+    for (const auto& e : g_member_events) {
+        if (e == "change:m.leaf.x") {
+            leaf_event = true;
+        }
+    }
+    CHECK(leaf_event); // object 成员回调迁回后应收到子成员变更事件
+
+    ep->set("m.color", "GREEN");
+    bool color_cb = false;
+    for (const auto& e : g_member_events) {
+        if (e == "cb:m.color") {
+            color_cb = true;
+        }
+    }
+    CHECK(color_cb); // enum 成员回调迁回后应被调用
 }
 
 // ---- 命令行: ignore_foreign / 值内含 '=' ----
@@ -455,6 +518,8 @@ int main()
     test_create_with_defval();
     test_ptr_create_remove();
     test_container_edit_and_roundtrip();
+    test_enum_verinfo();
+    test_member_inform();
     test_command_line_foreign_and_eq();
     test_unknown_and_type_mismatch();
     test_string_escape_roundtrip();

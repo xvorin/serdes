@@ -16,6 +16,34 @@
 
 namespace xvorin::serdes {
 
+// 注册回调装入属性: basic/enum = 确认回调(类型擦除打包); composite/ptr = 通知回调。
+// cb 为空时不设置(保持空, 同名成员二次注册时由 merge 从 previous 继承)
+template <typename R, typename E = void>
+struct InformPacker;
+
+template <typename R>
+struct InformPacker<R, typename std::enable_if<is_basic<R>::value || is_enum<R>::value>::type> {
+    static void pack(ParameterAttributes& attris, typename TraitedParameter<R>::informant cb)
+    {
+        if (!cb) {
+            return;
+        }
+        attris.confirmer = [cb](const std::string& index, const void* oldv, const void* newv) {
+            return cb(index, *static_cast<const R*>(oldv), *static_cast<const R*>(newv));
+        };
+    }
+};
+
+template <typename R>
+struct InformPacker<R, typename std::enable_if<!is_basic<R>::value && !is_enum<R>::value>::type> {
+    static void pack(ParameterAttributes& attris, typename TraitedParameter<R>::informant cb)
+    {
+        if (cb) {
+            attris.announcer = std::move(cb);
+        }
+    }
+};
+
 class ParameterRegistrar {
 public:
     template <typename P, typename M, typename E = void> //[P]arent & [M]ember
@@ -36,13 +64,16 @@ public:
 
             // 存在同名成员, 合并成员属性
             auto previous = std::static_pointer_cast<TraitedParameter<M>>(parent->find_child(subkey));
+
+            ParameterAttributes attris;
+            attris.comment = std::move(comment);
+            attris.verinfo = std::move(verinfo);
+            attris.announcer = std::move(cb); // cb 为空时 announcer 亦为空, merge 会继承 previous
             if (previous) {
-                comment = (comment.length() > previous->comment.length()) ? comment : previous->comment;
-                verinfo = (verinfo.length() > previous->verinfo.length()) ? verinfo : previous->verinfo;
-                cb = (cb) ? cb : previous->inform;
+                attris.merge(previous->attris);
             }
             // 挂接成员类型: 记录偏移量 用于针对结构体的序列化与反序列化; 记录回调函数 用于变更通知
-            auto child = std::make_shared<TraitedParameter<M>>(std::move(subkey), offset, std::move(comment), std::move(cb), std::move(verinfo));
+            auto child = std::make_shared<TraitedParameter<M>>(std::move(subkey), offset, std::move(attris));
             parent->insert_child(child);
         }
     };
@@ -61,13 +92,17 @@ public:
 
             // 存在同名成员, 合并成员属性
             auto previous = std::static_pointer_cast<TraitedParameter<M>>(parent->find_child(subkey));
+
+            ParameterAttributes attris;
+            attris.comment = std::move(comment);
+            attris.verinfo = std::move(verinfo);
+            InformPacker<M>::pack(attris, cb);
             if (previous) {
-                comment = (comment.length() > previous->comment.length()) ? comment : previous->comment;
-                verinfo = (verinfo.length() > previous->verinfo.length()) ? verinfo : previous->verinfo;
-                cb = (cb) ? cb : previous->inform;
+                attris.merge(previous->attris);
             }
+
             // 挂接成员类型: 记录偏移量 用于针对结构体的序列化与反序列化; 记录回调函数 用于变更通知
-            auto child = std::make_shared<TraitedParameter<M>>(std::move(subkey), offset, std::move(comment), std::move(cb), std::move(verinfo));
+            auto child = std::make_shared<TraitedParameter<M>>(std::move(subkey), offset, std::move(attris));
             // 设置基础类型成员默认值
             P value {};
             child->value = *reinterpret_cast<M*>(reinterpret_cast<char*>(&value) + offset);
@@ -106,14 +141,13 @@ public:
 
             // 挂接成员类型: 记录回调函数 用于变更通知
             if (!comment.empty()) {
-                const_cast<std::string&>(root->comment) = comment;
+                root->attris.comment = comment;
             }
-
             if (!verinfo.empty()) {
-                const_cast<std::string&>(root->verinfo) = verinfo;
+                root->attris.verinfo = verinfo;
             }
             if (cb) {
-                const_cast<typename TraitedParameter<R>::informant&>(root->inform) = std::move(cb);
+                InformPacker<R>::pack(root->attris, std::move(cb));
             }
         }
     };
@@ -156,7 +190,7 @@ private:
         {
             auto proto = ParameterPrototype::query_prototype(typeid(T));
             if (!proto) {
-                proto = std::make_shared<W>("prototype", 0, "", nullptr, "");
+                proto = std::make_shared<W>("prototype", 0, ParameterAttributes());
                 ParameterPrototype::insert_prototype(typeid(T), proto);
             }
             return std::static_pointer_cast<W>(proto);
@@ -172,7 +206,7 @@ private:
 
             auto proto = ParameterPrototype::query_prototype(typeid(T));
             if (!proto) {
-                proto = std::make_shared<W>("prototype", 0, "", nullptr, "");
+                proto = std::make_shared<W>("prototype", 0, ParameterAttributes());
                 ParameterPrototype::insert_prototype(typeid(T), proto);
             }
             return std::static_pointer_cast<W>(proto);

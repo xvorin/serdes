@@ -15,9 +15,9 @@ public:
     using informant = std::function<bool(const std::string&, T, T)>;
 
 public:
-    TraitedParameter(std::string subkey, size_t offset, std::string comment, informant inform, std::string verinfo);
+    TraitedParameter(std::string subkey, size_t offset, ParameterAttributes attris);
 
-    virtual std::shared_ptr<Parameter> clone(std::string newkey, size_t newoffset) const override;
+    virtual std::shared_ptr<Parameter> clone(std::string newkey, size_t newoffset, const ParameterAttributes* attris = nullptr) const override;
 
     virtual void serialize(void* out) const override;
     virtual void deserialize(const void* in) override;
@@ -32,7 +32,6 @@ public:
 
 public:
     T value;
-    const informant inform;
     std::map<T, std::string> enum_mapping;
 
 private:

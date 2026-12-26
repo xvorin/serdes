@@ -59,17 +59,55 @@ struct ParameterDetailTypeEqual {
     }
 };
 
+class Parameter;
+
+// 变更确认回调(basic/enum): (index, 旧值指针, 新值指针), 返回 false 拒绝本次变更
+using ChangeConfirmer = std::function<bool(const std::string&, const void*, const void*)>;
+
+// 变更通知回调(composite/ptr): (index, 事件类型, 关联节点), REMOVE 时 node 为 nullptr
+using ChangeAnnouncer = std::function<void(const std::string&, ParameterInformType, const std::shared_ptr<Parameter>&)>;
+
+// 参数注册期属性: 类型无关元信息 + 类型擦除的变更回调。
+// 新增属性只需扩展本结构, clone/create_parameter/各节点构造签名均不必改动。
+struct ParameterAttributes {
+    std::string comment; // 参数注释
+    std::string verinfo; // 校验信息
+
+    ChangeConfirmer confirmer; // 变更前确认(basic/enum): 返回 false 拒绝本次变更
+    ChangeAnnouncer announcer; // 变更后广播(composite/ptr): REMOVE 时 node 为 nullptr
+
+    /// 合并 other 到自身(同名成员二次注册的场景), 规则:
+    ///  - comment/verinfo: 取更长者(视为注册信息更完整)
+    ///  - confirmer/announcer: 自身为空时继承 other
+    /// 新增属性成员时, 合并规则只需在此处补充
+    ParameterAttributes& merge(const ParameterAttributes& other)
+    {
+        if (other.comment.length() > comment.length()) {
+            comment = other.comment;
+        }
+        if (other.verinfo.length() > verinfo.length()) {
+            verinfo = other.verinfo;
+        }
+        if (!confirmer) {
+            confirmer = other.confirmer;
+        }
+        if (!announcer) {
+            announcer = other.announcer;
+        }
+        return *this;
+    }
+};
+
 // 参数基类
 class Parameter : public std::enable_shared_from_this<Parameter> {
 public:
     Parameter(std::string subkey, ParameterType type, ParameterDetailType detail,
-        size_t offset, std::string comment, std::string verinfo)
+        size_t offset, ParameterAttributes attris)
         : subkey(std::move(subkey))
         , type(type)
         , detail(detail)
         , offset(offset)
-        , comment(std::move(comment))
-        , verinfo(std::move(verinfo))
+        , attris(std::move(attris))
     {
     }
 
@@ -77,8 +115,11 @@ public:
 
     /**
      * 原型模式,获取已经注册的复杂参数结构
+     * @param attris 属性来源节点(非空时 comment/verinfo/inform 取自它);
+     *              用于 create_parameter 对 object/enum 成员按类型原型重建时,
+     *              把注册成员上的属性在构造期传入(校验器/回调由此生效)
      */
-    virtual std::shared_ptr<Parameter> clone(std::string newkey, size_t newoffset) const = 0;
+    virtual std::shared_ptr<Parameter> clone(std::string newkey, size_t newoffset, const ParameterAttributes* attris = nullptr) const = 0;
 
     /**
      * 数据的序列化与反序列化
@@ -290,10 +331,14 @@ public:
     const ParameterType type; // parameter type
     const ParameterDetailType detail; // parameter detail type (type_info)
     const size_t offset; // parameter offset in Parent Struct
-    const std::string comment; // parameter comment
-    const std::string verinfo; // verification info for validator
+    ParameterAttributes attris; // 注册期属性(RegisterRoot 会就地合并, 故非 const)
 
     std::weak_ptr<Parameter> parent;
+
+    const ParameterAttributes& attributes() const
+    {
+        return attris;
+    }
 
 private:
     // reference to root, for tree scoped configuration

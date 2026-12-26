@@ -37,18 +37,16 @@ ParameterType trait_type()
 }
 
 template <typename T>
-Composite<T>::Composite(std::string subkey, ParameterDetailType detail, size_t offset,
-    std::string comment, informant inform, std::string verinfo)
-    : Parameter(std::move(subkey), trait_type<T>(), detail, offset, std::move(comment), std::move(verinfo))
-    , inform(std::move(inform))
+Composite<T>::Composite(std::string subkey, ParameterDetailType detail, size_t offset, ParameterAttributes attris)
+    : Parameter(std::move(subkey), trait_type<T>(), detail, offset, std::move(attris))
 {
     serdes_ = std::make_shared<MultiSerdes<T>>(*this);
 }
 
 template <typename T>
-std::shared_ptr<Parameter> Composite<T>::clone(std::string newkey, size_t newoffset) const
+std::shared_ptr<Parameter> Composite<T>::clone(std::string newkey, size_t newoffset, const ParameterAttributes* attris) const
 {
-    auto cloned = std::make_shared<TraitedParameter<T>>(std::move(newkey), newoffset, comment, inform, verinfo);
+    auto cloned = std::make_shared<TraitedParameter<T>>(std::move(newkey), newoffset, attris ? *attris : this->attris);
     cloned->parent = parent;
 
     for (const auto& child : children()) {
@@ -94,8 +92,8 @@ template <typename T>
 void Composite<T>::inform_ancestor(const std::string& index, ParameterInformType pit,
     const std::shared_ptr<Parameter>& node) const
 {
-    if (inform) {
-        inform(index, pit, node);
+    if (attris.announcer) {
+        attris.announcer(index, pit, node);
     }
     auto p = parent.lock();
     if (p) {
@@ -108,8 +106,8 @@ std::string Composite<T>::debug_self() const
 {
     std::stringstream ss;
     ss << " size = " << children_.size() << " [" + this->readable_detail_type() + "]";
-    if (!comment.empty()) {
-        ss << " #" << comment;
+    if (!attris.comment.empty()) {
+        ss << " #" << attris.comment;
     }
     return ss.str();
 }

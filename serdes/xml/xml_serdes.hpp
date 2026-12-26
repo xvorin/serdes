@@ -96,7 +96,7 @@ class XmlSerdes<T, typename std::enable_if<is_basic<T>::value && !is_extension_b
         auto& xout = (*static_cast<pugi::xml_node*>(out));
         xout.text() = xml_to_text(parameter->value).c_str();
 
-        xml_set_comment(xout, parameter->comment);
+        xml_set_comment(xout, parameter->attris.comment);
     }
 
     virtual void deserialize(std::shared_ptr<Parameter> p, const void* in) override
@@ -116,7 +116,7 @@ class XmlSerdes<T, typename std::enable_if<std::is_same<T, buffer>::value>::type
         auto& xout = (*static_cast<pugi::xml_node*>(out));
         xout.text() = base64_encode(parameter->value).c_str();
 
-        xml_set_comment(xout, parameter->comment);
+        xml_set_comment(xout, parameter->attris.comment);
     }
 
     virtual void deserialize(std::shared_ptr<Parameter> p, const void* in) override
@@ -137,7 +137,7 @@ class XmlSerdes<T, typename std::enable_if<std::is_same<T, envar>::value>::type>
         auto& xout = (*static_cast<pugi::xml_node*>(out));
         xout.text() = parameter->value.original().c_str();
 
-        xml_set_comment(xout, parameter->comment);
+        xml_set_comment(xout, parameter->attris.comment);
     }
 
     virtual void deserialize(std::shared_ptr<Parameter> p, const void* in) override
@@ -157,7 +157,7 @@ class XmlSerdes<T, typename std::enable_if<is_enum<T>::value>::type> : public Se
         auto& xout = (*static_cast<pugi::xml_node*>(out));
         xout.text() = Converter<T>::to_string(parameter->value).c_str();
 
-        xml_set_comment(xout, parameter->comment);
+        xml_set_comment(xout, parameter->attris.comment);
     }
 
     virtual void deserialize(std::shared_ptr<Parameter> p, const void* in) override
@@ -176,7 +176,7 @@ public:
     virtual void serialize(std::shared_ptr<const Parameter> p, void* out) const override
     {
         auto& xout = (*static_cast<pugi::xml_node*>(out));
-        xml_set_comment(xout, p->comment);
+        xml_set_comment(xout, p->attris.comment);
         for (const auto& child : p->sorted_children()) {
             auto xchild = xml_append_element(xout, child->subkey);
             child->serialize(&xchild);
@@ -214,7 +214,7 @@ class XmlSerdes<T, typename std::enable_if<is_subtree<T>::value>::type> : public
                 parameter->save(parameter->profile()->serdes_type);
             }
             xout.text() = parameter->path.c_str(); // 默认: 输出路径字符串
-            xml_set_comment(xout, parameter->comment);
+            xml_set_comment(xout, parameter->attris.comment);
             return;
         }
 
@@ -246,7 +246,7 @@ class XmlSerdes<T, typename std::enable_if<is_sequence<T>::value>::type> : publi
         auto parameter = std::static_pointer_cast<const TraitedParameter<T>>(p);
         auto& xout = (*static_cast<pugi::xml_node*>(out));
 
-        xml_set_comment(xout, parameter->comment);
+        xml_set_comment(xout, parameter->attris.comment);
 
         for (const auto& child : parameter->sorted_children()) {
             auto xchild = xout.append_child("item");
@@ -284,7 +284,7 @@ class XmlSerdes<T, typename std::enable_if<is_map<T>::value>::type> : public Ser
         auto parameter = std::static_pointer_cast<const TraitedParameter<T>>(p);
         auto& xout = (*static_cast<pugi::xml_node*>(out));
 
-        xml_set_comment(xout, parameter->comment);
+        xml_set_comment(xout, parameter->attris.comment);
 
         for (const auto& child : parameter->sorted_children()) {
             auto xchild = xml_append_element(xout, child->subkey);
@@ -321,7 +321,7 @@ class XmlSerdes<T, typename std::enable_if<is_set<T>::value>::type> : public Ser
         auto parameter = std::static_pointer_cast<const TraitedParameter<T>>(p);
         auto& xout = (*static_cast<pugi::xml_node*>(out));
 
-        xml_set_comment(xout, parameter->comment);
+        xml_set_comment(xout, parameter->attris.comment);
 
         for (const auto& child : parameter->sorted_children()) {
             auto xchild = xout.append_child("item");
@@ -377,7 +377,6 @@ private:
         }
     }
 };
-
 
 // ---- 文本 <-> DOM(供 api 与子树内容读写共用) ----
 namespace xml {

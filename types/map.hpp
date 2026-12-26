@@ -11,9 +11,8 @@ template <typename T>
 struct TraitedParameter<T, typename std::enable_if<is_map<T>::value>::type> : public Composite<T> {
     using subtype = typename T::mapped_type;
 
-    TraitedParameter(std::string subkey, size_t offset, std::string comment,
-        typename Composite<T>::informant inform, std::string verinfo)
-        : Composite<T>(std::move(subkey), typeid(subtype), offset, std::move(comment), std::move(inform), std::move(verinfo))
+    TraitedParameter(std::string subkey, size_t offset, ParameterAttributes attris)
+        : Composite<T>(std::move(subkey), typeid(subtype), offset, std::move(attris))
     {
         this->sort_children_strategy = sort_parameter_by_suffix_number;
     }
