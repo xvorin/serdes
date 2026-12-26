@@ -93,8 +93,7 @@ static void test_buffer()
     const auto back = ep2->get<buffer>("t2.buf");
     CHECK(back.size() == 5 && 0 == std::memcmp(back.data(), raw.data(), 5));
 
-    // 非 base64 串(以非 base64 字符开头) -> 按原串处理; 注意: "plain text" 前5字符恰为合法base64,
-    // 会触发 Converter<buffer>::from_string 的部分解码缺陷(既有库行为), 测试刻意避开
+    // 非 base64 串(含空白/非法字符/长度非 4 倍数) -> 按原串处理(from_string 只对整串合法的 base64 解码)
     ep->set("t.buf", "-not-base64-");
     CHECK(ep->get<buffer>("t.buf") == std::string("-not-base64-"));
     CHECK_STR_CONTAINS(ep->to_json(), "LW5vdC1iYXNlNjQt"); // base64("-not-base64-")

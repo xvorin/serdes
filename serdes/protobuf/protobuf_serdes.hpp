@@ -529,6 +529,9 @@ class ProtobufSerdes<T, typename std::enable_if<is_enum<T>::value>::type> : publ
         }
 
         auto value = field->enum_type()->FindValueByName(Converter<T>::to_string(parameter->value));
+        if (!value) { // 枚举值未注册名字(to_string 为空)或不在生成的 enum 中: 跳过字段, 避免 SetEnum(nullptr) 崩溃
+            return;
+        }
 
         if (parent->is_repeated()) { // repeated 修饰的enum类型
             detail::protobuf_add_repeated_value(parent->message(), field, value);

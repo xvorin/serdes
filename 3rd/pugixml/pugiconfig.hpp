@@ -44,6 +44,7 @@
 // Tune this constant to adjust max nesting for XPath queries
 // #define PUGIXML_XPATH_DEPTH_LIMIT 1024
 
+// Uncomment this to switch to header-only version
 // Switch to header-only version (serdes为纯头文件库, pugixml随include自动编译, 无需单独编译pugixml.cpp)
 #define PUGIXML_HEADER_ONLY
 

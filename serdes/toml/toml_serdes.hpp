@@ -91,6 +91,9 @@ private:
     {
         auto parameter = std::static_pointer_cast<TraitedParameter<T>>(p);
         auto& tin = (*static_cast<const ::toml::ordered_value*>(in));
+        if (tin.is_empty()) { // null(toml11 扩展): 与 json/yaml 语义一致, 保持当前值
+            return;
+        }
         from_toml_value(parameter->value, tin);
     }
 };
@@ -111,6 +114,9 @@ class TomlSerdes<T, typename std::enable_if<std::is_same<T, buffer>::value>::typ
     {
         auto parameter = std::static_pointer_cast<TraitedParameter<T>>(p);
         auto& tin = (*static_cast<const ::toml::ordered_value*>(in));
+        if (tin.is_empty()) { // null: 保持当前值
+            return;
+        }
         parameter->value = base64_decode(tin.as_string());
     }
 };
@@ -131,6 +137,9 @@ class TomlSerdes<T, typename std::enable_if<std::is_same<T, envar>::value>::type
     {
         auto parameter = std::static_pointer_cast<TraitedParameter<T>>(p);
         auto& tin = (*static_cast<const ::toml::ordered_value*>(in));
+        if (tin.is_empty()) { // null: 保持当前值
+            return;
+        }
         parameter->value = tin.as_string();
     }
 };
@@ -151,6 +160,9 @@ class TomlSerdes<T, typename std::enable_if<is_enum<T>::value>::type> : public S
     {
         auto parameter = std::static_pointer_cast<TraitedParameter<T>>(p);
         auto& tin = (*static_cast<const ::toml::ordered_value*>(in));
+        if (tin.is_empty()) { // null: 保持当前值
+            return;
+        }
         parameter->value = Converter<T>::from_string(tin.as_string());
     }
 };

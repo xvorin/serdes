@@ -337,7 +337,7 @@ template <typename T>
 template <typename V>
 V ParameterTree<T>::get(const std::string& index)
 {
-    static_assert(is_basic<V>::value || is_enum<V>::value, "set<>() only support basic/enum type");
+    static_assert(is_basic<V>::value || is_enum<V>::value, "get<>() only support basic/enum type");
     std::lock_guard<std::mutex> guard(lock_);
     auto p = std::dynamic_pointer_cast<TraitedParameter<V>>(parameter(parse_index(index)));
     if (!p) {

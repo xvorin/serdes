@@ -6,6 +6,8 @@
 
 #include "serdes/types/prototype.hpp"
 
+#include <istream>
+#include <limits>
 #include <sstream>
 #include <string>
 #include <type_traits>
@@ -40,14 +42,36 @@ struct Converter<T, typename std::enable_if<std::is_arithmetic<T>::value>::type>
             throw InvalidValueException(s);
         }
 
-        std::stringstream ss;
-        T t;
-        ss << s;
-        ss >> t;
-        if (ss.fail()) {
+        check_limits<T>(s);
+
+        std::istringstream ss(s);
+        T v {};
+        if (std::integral_constant<bool, sizeof(T) == 1>::value) {
+            int v_int = 0;
+            ss >> v_int;
+            v = static_cast<T>(v_int);
+        } else {
+            ss >> v;
+        }
+
+        if (ss.fail() || !ss.eof()) {
             throw InvalidValueException(s);
         }
-        return t;
+        return v;
+    }
+
+private:
+    template <typename U>
+    static void check_limits(const std::string& s)
+    {
+        std::istringstream ss(s);
+        double v;
+        ss >> v;
+        if ((ss.fail() || !ss.eof())
+            || v < std::numeric_limits<U>::lowest()
+            || v > std::numeric_limits<U>::max()) {
+            throw InvalidValueException(s);
+        }
     }
 };
 
@@ -75,8 +99,37 @@ struct Converter<T, typename std::enable_if<std::is_same<T, buffer>::value>::typ
 
     static T from_string(const std::string& s)
     {
-        auto t = base64_decode(s);
-        return t.empty() ? s : t;
+        // 仅当整串都是合法 base64(允许末尾 '=' 补位)时才解码, 否则按原串处理;
+        // 旧实现遇到首个非 base64 字符即停, "plain text" 这类串会被部分解码成乱码
+        if (is_pure_base64(s)) {
+            return base64_decode(s);
+        }
+        return s;
+    }
+
+private:
+    static bool is_pure_base64(const std::string& s)
+    {
+        if (s.empty() || 0 != s.size() % 4) {
+            return false;
+        }
+
+        size_t padding = 0;
+        for (size_t i = 0; i < s.size(); i++) {
+            const auto c = s[i];
+            if ('=' == c) {
+                if (i + 2 < s.size()) { // '=' 只允许出现在末尾(最多两个)
+                    return false;
+                }
+                padding++;
+                continue;
+            }
+            const bool ok = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || '+' == c || '/' == c;
+            if (!ok) {
+                return false;
+            }
+        }
+        return padding <= 2 && padding < s.size(); // 至少 1 个有效字符, 补位至多 2 个
     }
 };
 

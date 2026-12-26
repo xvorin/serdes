@@ -70,56 +70,16 @@ inline std::string xml_to_text(T v)
     return std::to_string(v);
 }
 
-inline void xml_from_text(bool& out, const std::string& s)
-{
-    out = (s == "true" || s == "True" || s == "1");
-}
-
-inline void xml_from_text(std::string& out, const std::string& s)
-{
-    out = s;
-}
-
-// char/int8_t/uint8_t按整数解析, 避免流提取按单字符读取
-inline void xml_from_text(char& out, const std::string& s)
-{
-    long long tmp {};
-    std::stringstream ss;
-    ss << s;
-    if (ss >> tmp) {
-        out = static_cast<char>(tmp);
-    }
-}
-
-inline void xml_from_text(signed char& out, const std::string& s)
-{
-    long long tmp {};
-    std::stringstream ss;
-    ss << s;
-    if (ss >> tmp) {
-        out = static_cast<signed char>(tmp);
-    }
-}
-
-inline void xml_from_text(unsigned char& out, const std::string& s)
-{
-    long long tmp {};
-    std::stringstream ss;
-    ss << s;
-    if (ss >> tmp) {
-        out = static_cast<unsigned char>(tmp);
-    }
-}
-
-// 其余算术类型(整型/浮点)走此模板; 解析失败时保持原值
+// 数值/bool/string 统一走 Converter(与 set/命令行同一套解析规则:
+// 单字节整型按 int 中转、lowest()/max() 越界拒绝、严格 eof);
+// XML 加载语义保持"解析失败/越界时原值不动"(非法/越界抛 InvalidValueException, 此处吞掉)
 template <typename T>
 inline void xml_from_text(T& out, const std::string& s)
 {
-    T tmp {};
-    std::stringstream ss;
-    ss << s;
-    if (ss >> tmp) {
-        out = tmp;
+    try {
+        out = Converter<T>::from_string(s);
+    } catch (const InvalidValueException&) {
+        // 保持原值
     }
 }
 
@@ -163,7 +123,8 @@ class XmlSerdes<T, typename std::enable_if<std::is_same<T, buffer>::value>::type
     {
         auto parameter = std::static_pointer_cast<TraitedParameter<T>>(p);
         auto& xin = (*static_cast<const pugi::xml_node*>(in));
-        parameter->value = base64_decode(xin.text().as_string());
+        // 与 Converter<buffer> 一致: 整串合法 base64 才解码, 否则保留原串(手写明文不再部分解码成乱码)
+        parameter->value = Converter<buffer>::from_string(xin.text().as_string());
     }
 };
 
@@ -183,7 +144,7 @@ class XmlSerdes<T, typename std::enable_if<std::is_same<T, envar>::value>::type>
     {
         auto parameter = std::static_pointer_cast<TraitedParameter<T>>(p);
         auto& xin = (*static_cast<const pugi::xml_node*>(in));
-        parameter->value = xin.text().as_string();
+        xml_from_text(parameter->value, xin.text().as_string());
     }
 };
 

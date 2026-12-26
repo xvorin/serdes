@@ -1,0 +1,465 @@
+#include "definitions.hpp"
+#include "util.hpp"
+
+#include <cstring>
+#include <memory>
+#include <string>
+#include <vector>
+
+using namespace xvorin::serdes;
+
+// 补充覆盖: 字符串数值解析/单字节整型/buffer 明文/toml null/注释(含多行)/DEFINE_ROOT/HIDDEN_PARAM/
+// create(defval)/指针 create-remove/容器增删与 set/unordered 往返/枚举校验/命令行(ignore_foreign 与值内'=')/
+// 未知 key 忽略/字符串转义/XML 特殊 key/类型不匹配与不存在子项
+
+// ---- 本 TU 专用注册结构 ----
+
+// 多行注释 + root 注释 + 隐藏成员
+struct TCommentRoot {
+    int a = 1;
+    int b = 2;
+};
+DEFINE_ROOT(TCommentRoot, "根注释")
+DEFINE_PARAM(TCommentRoot, a, "第一行\n第二行")
+DEFINE_PARAM(TCommentRoot, b, "b注释")
+HIDDEN_PARAM(TCommentRoot, b)
+
+// TODO(待定稿): enum 成员 verinfo 校验与 object/enum 成员 inform 回调的回归用例
+// 暂缓 —— create_parameter 按类型原型重建时"构造后合并 verinfo/丢弃 inform"的两个缺陷修复方案待定,
+// 决策后按所选方案(hooks 或构造期传属性)恢复 test_enum_verinfo / test_member_inform
+
+// XML 特殊 key 的 map(数字开头/中文, 非法标签名 -> param + name 属性)
+struct TXmlKeyRoot {
+    std::map<std::string, int> m;
+};
+DEFINE_PARAM(TXmlKeyRoot, m, "m")
+
+// 1 字节整型 + 字符串
+struct TByteRoot {
+    int8_t i8 = -1;
+    uint8_t ui8 = 1;
+    std::string s = "Hi";
+};
+DEFINE_PARAM(TByteRoot, i8, "i8")
+DEFINE_PARAM(TByteRoot, ui8, "ui8")
+DEFINE_PARAM(TByteRoot, s, "s")
+
+// ---- 字符串 -> 数值解析(修复回归: 单字节整型按字符解析 / 尾部垃圾静默截断) ----
+
+static void test_numeric_string_parsing()
+{
+    auto ep = create<TByteRoot>("t");
+    ep->set("t.ui8", "5");
+    CHECK(ep->get<uint8_t>("t.ui8") == 5); // 修复前得 53('5' 字符)
+    ep->set("t.i8", "-1");
+    CHECK(ep->get<int8_t>("t.i8") == -1); // 修复前得 45('-' 字符)
+    ep->set("t.ui8", "255");
+    CHECK(ep->get<uint8_t>("t.ui8") == 255);
+    ep->set("t.i8", "-128");
+    CHECK(ep->get<int8_t>("t.i8") == -128);
+
+    // 越界 -> InvalidValueException(不再静默截断)
+    CHECK_THROW(ep->set("t.ui8", "300"), InvalidValueException);
+    CHECK_THROW(ep->set("t.i8", "300"), InvalidValueException);
+    CHECK_THROW(ep->set("t.i8", "-300"), InvalidValueException);
+
+    // 严格解析: 没消费到串尾(尾部残留/尾部空格)一律拒绝; 前导空白由流提取自动跳过
+    auto ep2 = create<TFileRoot>("t2");
+    CHECK_THROW(ep2->set("t2.i", "12abc"), InvalidValueException);
+    CHECK_THROW(ep2->set("t2.i", " 12 "), InvalidValueException);
+    CHECK_THROW(ep2->set("t2.i", "1 2"), InvalidValueException);
+    CHECK_THROW(ep2->set("t2.i", "1.5x"), InvalidValueException);
+    CHECK_THROW(ep2->set("t2.i", ""), InvalidValueException);
+    CHECK_THROW(ep2->set("t2.i", "abc"), InvalidValueException);
+    ep2->set("t2.i", " 12");
+    CHECK(ep2->get<int>("t2.i") == 12);
+
+    // 负浮点(回归: 曾被 numeric_limits::min() 当作最小正数而全杀)
+    auto ep3 = create<TBasic>("t3n");
+    ep3->set("t3n.d", "-2.5");
+    CHECK(ep3->get<double>("t3n.d") == -2.5);
+    ep3->set("t3n.f", "-0.5");
+    CHECK(ep3->get<float>("t3n.f") == -0.5f);
+
+    // 64 位边界(TBasic 的 i64/ui64)
+    auto ep64 = create<TBasic>("t64");
+    ep64->set("t64.i64", "-9223372036854775808");
+    CHECK(ep64->get<int64_t>("t64.i64") == -9223372036854775807LL - 1);
+    ep64->set("t64.i64", "9223372036854775807");
+    CHECK(ep64->get<int64_t>("t64.i64") == 9223372036854775807LL);
+    ep64->set("t64.ui64", "18446744073709551615");
+    CHECK(ep64->get<uint64_t>("t64.ui64") == 18446744073709551615ULL);
+}
+
+// ---- buffer 明文往返(修复回归: 部分解码缺陷) ----
+
+static void test_buffer_plain_text()
+{
+    auto ep = create<TBasic>("t");
+    ep->set("t.buf", "plain text");
+    CHECK(ep->get<buffer>("t.buf") == std::string("plain text")); // 修复前被部分解码成乱码
+
+    // 序列化仍编码为 base64, 读回还原
+    const std::string j = ep->to_json();
+    CHECK_STR_CONTAINS(j, base64_encode("plain text"));
+    auto ep2 = create<TBasic>("t2");
+    ep2->from_json(j);
+    CHECK(ep2->get<buffer>("t2.buf") == std::string("plain text"));
+
+    // 纯 base64 串(整串合法)照常解码
+    ep->set("t.buf", std::string("\x00\x01\x02\xFE\xFF", 5));
+    const std::string b64 = base64_encode(ep->get<buffer>("t.buf"));
+    ep->set("t.buf", b64);
+    const auto back = ep->get<buffer>("t.buf");
+    CHECK(back.size() == 5 && 0 == std::memcmp(back.data(), "\x00\x01\x02\xFE\xFF", 5));
+}
+
+// ---- toml null(解析侧允许, 读取侧应与 json/yaml 一致: 保持当前值) ----
+
+static void test_toml_null()
+{
+    auto ep = create<TBasic>("t");
+    ep->from_toml("i8 = null\ni32 = 7\ns = null\nb = null\nbuf = null\nenv = null");
+    CHECK(ep->get<int8_t>("t.i8") == -1); // null -> 保持默认
+    CHECK(ep->get<int32_t>("t.i32") == 7);
+    CHECK(ep->get<std::string>("t.s") == "Hi");
+    CHECK(ep->get<bool>("t.b") == true);
+    CHECK(ep->get<buffer>("t.buf") == std::string("\0\1\2\3", 4));
+    CHECK(ep->value().env.original() == "${HOME}/sth");
+
+    // toml null 是合法输入语义(读侧不崩, 与 json/yaml 一致: 保持当前值)
+    auto ep2 = create<TFileRoot>("t2");
+    ep2->from_toml("v = null");
+    CHECK(ep2->value().v.size() == 2); // 序列容器整体为 null -> 不动(仍为默认 {1,2})
+}
+
+// ---- 注释输出: toml 多行注释逐行 '#', xml 注释节点 ----
+
+static void test_comments_output()
+{
+    auto ep = create<TCommentRoot>("c");
+    const std::string toml = ep->to_toml();
+    CHECK_STR_CONTAINS(toml, "#根注释");
+    CHECK_STR_CONTAINS(toml, "#第一行");
+    CHECK_STR_CONTAINS(toml, "#第二行");
+
+    const std::string xml = ep->to_xml();
+    CHECK_STR_CONTAINS(xml, "<!--根注释-->");
+    CHECK_STR_CONTAINS(xml, "<!--第一行\n第二行-->");
+
+    // 多行注释往返: 读回不破坏
+    auto ep2 = create<TCommentRoot>("c2");
+    ep2->from_toml(toml);
+    CHECK(ep2->get<int>("c2.a") == 1);
+}
+
+// ---- DEFINE_ROOT 注释 / HIDDEN_PARAM 隐藏成员 ----
+
+static void test_root_comment_and_hidden_param()
+{
+    // HIDDEN_PARAM 已把 b 从原型移除: 结构与输出中都不应出现
+    auto ep = create<TCommentRoot>("c");
+    CHECK(nullptr == ep->exist("c.b"));
+    CHECK_STR_CONTAINS(ep->to_json(), "\"a\"");
+    CHECK(ep->to_json().find("\"b\"") == std::string::npos);
+}
+
+// ---- create(root, defval) ----
+
+static void test_create_with_defval()
+{
+    TFileRoot def;
+    def.i = 99;
+    def.s = "defval";
+    def.v = { 7, 8 };
+
+    auto ep = create<TFileRoot>("r", def);
+    CHECK(ep->get<int>("r.i") == 99);
+    CHECK(ep->get<std::string>("r.s") == "defval");
+    CHECK(ep->get<int>("r.v.1") == 8);
+    CHECK(ep->value().i == 99); // value_ 缓存同步
+
+    // 默认值违反 verinfo -> 构造即抛
+    TValidated bad;
+    bad.level = 10;
+    CHECK_THROW({ auto ep2 = create<TValidated>("tv", bad); }, ViolationException);
+}
+
+// ---- 指针成员 create/remove ----
+
+static void test_ptr_create_remove()
+{
+    auto ep = create<TPtr>("p");
+    // 空指针: create 挂入元素
+    ep->create("p.nullsp.0");
+    ep->set("p.nullsp.0.x", "9");
+    CHECK(ep->get<int>("p.nullsp.0.x") == 9);
+
+    // 非空指针再 create -> IndexDuplicate
+    CHECK_THROW(ep->create("p.nullsp.0"), IndexDuplicate);
+    CHECK_THROW(ep->create("p.sp.0"), IndexDuplicate);
+
+    // remove 元素 -> 指针回空
+    ep->remove("p.nullsp.0");
+    CHECK(ep->debug_string().find("nullsp = nullptr") != std::string::npos);
+    CHECK(nullptr == ep->exist("p.nullsp.0"));
+
+    // 非法 subkey -> ParameterNotFound
+    CHECK_THROW(ep->remove("p.sp.1"), ParameterNotFound);
+}
+
+// ---- 容器增删(编号重排)与 set/unordered 往返 ----
+
+static void test_container_edit_and_roundtrip()
+{
+    auto ep = create<TStl>("s");
+    // vector 删除后重新编号
+    ep->remove("s.vi.0");
+    CHECK(ep->get<int>("s.vi.0") == 2);
+    CHECK(ep->get<int>("s.vi.1") == 3);
+    // list 尾部追加 + 删除
+    ep->create("s.ls.2");
+    ep->set("s.ls.2", "c");
+    CHECK(ep->get<std::string>("s.ls.2") == "c");
+    ep->remove("s.ls.0");
+    CHECK(ep->get<std::string>("s.ls.0") == "b");
+    CHECK(ep->get<std::string>("s.ls.1") == "c");
+
+    // set/unordered_set/unordered_map 往返(json/toml)
+    const std::string j = ep->to_json();
+    auto ep2 = create<TStl>("s2");
+    ep2->from_json(j);
+    CHECK(ep2->value().si == std::set<int>({ 5, 6 }));
+    CHECK(ep2->value().uss.size() == 2);
+    CHECK(ep2->value().uss.count("x") == 1 && ep2->value().uss.count("y") == 1);
+    CHECK(ep2->value().umis.at(1) == "u1" && ep2->value().umis.at(2) == "u2");
+
+    auto ep3 = create<TStl>("s3");
+    ep3->from_toml(ep->to_toml());
+    CHECK(ep3->value().si == std::set<int>({ 5, 6 }));
+    CHECK(ep3->value().uss.size() == 2);
+    // yaml/xml 同
+    auto ep4 = create<TStl>("s4");
+    ep4->from_yaml(ep->to_yaml());
+    CHECK(ep4->value().si == std::set<int>({ 5, 6 }));
+    auto ep5 = create<TStl>("s5");
+    ep5->from_xml(ep->to_xml());
+    CHECK(ep5->value().uss.size() == 2);
+}
+
+// ---- 命令行: ignore_foreign / 值内含 '=' ----
+
+static void test_command_line_foreign_and_eq()
+{
+    auto ep = create<TFileRoot>("r");
+    char a0[] = "prog";
+    char a1[] = "--r.i=1";
+    char a2[] = "--other.i=2";
+    char a3[] = "--create";
+    char a4[] = "other.v.0";
+    char* argv[] = { a0, a1, a2, a3, a4 };
+    // 共享命令行, 只认领自身参数: foreign 的 set/create 被丢弃, 不抛异常
+    ep->parse_command_line(5, argv, true);
+    CHECK(ep->get<int>("r.i") == 1);
+
+    // 不忽略 foreign -> 对方组件的参数触发 ParameterNotFound
+    CHECK_THROW(ep->parse_command_line(5, argv), ParameterNotFound);
+
+    // 值内含 '=': 只按首个 '=' 切开
+    char b0[] = "prog";
+    char b1[] = "--r.s=a=b";
+    char* argv2[] = { b0, b1 };
+    ep->parse_command_line(2, argv2);
+    CHECK(ep->get<std::string>("r.s") == "a=b");
+}
+
+// ---- 未知 key 忽略 / 类型不匹配 / 不存在子项 ----
+
+static void test_unknown_and_type_mismatch()
+{
+    auto ep = create<TFileRoot>("r");
+    // 未注册 key 被忽略, 已注册 key 正常
+    ep->from_json(R"({"i":5,"unknown":1})");
+    CHECK(ep->get<int>("r.i") == 5);
+
+    // get 类型不匹配 -> ParameterNotFound(dynamic_cast 失败)
+    CHECK_THROW(ep->get<int>("r.s"), ParameterNotFound);
+    // 基础类型无子项: create/remove -> TypeNotSupport
+    CHECK_THROW(ep->create("r.i.x"), TypeNotSupport);
+    CHECK_THROW(ep->remove("r.i.x"), TypeNotSupport);
+}
+
+// ---- 字符串转义往返(json/toml/xml/yaml) ----
+
+static void test_string_escape_roundtrip()
+{
+    auto ep = create<TByteRoot>("t");
+    const std::string tricky = "a\"b\\c\td\ne";
+    ep->set("t.s", tricky);
+
+    auto ep2 = create<TByteRoot>("t2");
+    ep2->from_json(ep->to_json());
+    CHECK(ep2->get<std::string>("t2.s") == tricky);
+
+    auto ep3 = create<TByteRoot>("t3");
+    ep3->from_toml(ep->to_toml());
+    CHECK(ep3->get<std::string>("t3.s") == tricky);
+
+    auto ep4 = create<TByteRoot>("t4");
+    ep4->from_xml(ep->to_xml());
+    CHECK(ep4->get<std::string>("t4.s") == tricky);
+
+    auto ep5 = create<TByteRoot>("t5");
+    ep5->from_yaml(ep->to_yaml());
+    CHECK(ep5->get<std::string>("t5.s") == tricky);
+}
+
+// ---- buffer/envar 各格式往返(既有用例只覆盖 json) ----
+
+static void test_buffer_envar_all_formats()
+{
+    auto ep = create<TBasic>("t");
+    const std::string raw = std::string("\x00\x01\x02\xFE\xFF", 5);
+    ep->set("t.buf", raw);
+
+    auto ep2 = create<TBasic>("t2");
+    ep2->from_toml(ep->to_toml());
+    auto back = ep2->get<buffer>("t2.buf");
+    CHECK(back.size() == 5 && 0 == std::memcmp(back.data(), raw.data(), 5));
+
+    auto ep3 = create<TBasic>("t3");
+    ep3->from_yaml(ep->to_yaml());
+    back = ep3->get<buffer>("t3.buf");
+    CHECK(back.size() == 5 && 0 == std::memcmp(back.data(), raw.data(), 5));
+
+    auto ep4 = create<TBasic>("t4");
+    ep4->from_xml(ep->to_xml());
+    back = ep4->get<buffer>("t4.buf");
+    CHECK(back.size() == 5 && 0 == std::memcmp(back.data(), raw.data(), 5));
+
+    // envar: 外部格式保留原始串, 各格式一致
+    setenv("SERDES_TEST_ENV2", "/env2", 1);
+    ep->from_json(R"({"env":"${SERDES_TEST_ENV2}/x"})");
+    auto ep5 = create<TBasic>("t5");
+    ep5->from_toml(ep->to_toml());
+    CHECK(ep5->value().env.original() == "${SERDES_TEST_ENV2}/x");
+    ep5->from_yaml(ep->to_yaml());
+    CHECK(ep5->value().env.original() == "${SERDES_TEST_ENV2}/x");
+    ep5->from_xml(ep->to_xml());
+    CHECK(ep5->value().env.original() == "${SERDES_TEST_ENV2}/x");
+}
+
+// ---- XML 特殊 key(map key 数字开头/中文) ----
+
+static void test_xml_special_map_key()
+{
+    auto ep = create<TXmlKeyRoot>("x");
+    ep->from_json(R"({"m":{"1key":1,"中文":2,"ok":3}})");
+    CHECK(ep->get<int>("x.m.1key") == 1);
+    CHECK(ep->get<int>("x.m.中文") == 2);
+
+    auto ep2 = create<TXmlKeyRoot>("x2");
+    ep2->from_xml(ep->to_xml());
+    CHECK(ep2->get<int>("x2.m.1key") == 1); // 非法标签名 -> param + name 属性
+    CHECK(ep2->get<int>("x2.m.中文") == 2);
+    CHECK(ep2->get<int>("x2.m.ok") == 3);
+}
+
+// ---- yaml null 字段(与 json/toml 对齐: 保持默认值) ----
+
+static void test_yaml_null()
+{
+    auto ep = create<TBasic>("t");
+    ep->from_yaml("i8: null\ni32: 7\ns: null\nb: null\nv: null");
+    CHECK(ep->get<int8_t>("t.i8") == -1);
+    CHECK(ep->get<int32_t>("t.i32") == 7);
+    CHECK(ep->get<std::string>("t.s") == "Hi");
+    CHECK(ep->get<bool>("t.b") == true);
+
+    auto ep2 = create<TFileRoot>("t2");
+    ep2->from_yaml("v: null");
+    CHECK(ep2->value().v.size() == 2); // 容器整体为 null -> 不动(仍为默认 {1,2})
+}
+
+// ---- 64 位边界各格式往返 ----
+
+static void test_int64_boundary_roundtrip()
+{
+    auto ep = create<TBasic>("t");
+    ep->unsafe_value()->i64 = -9223372036854775807LL - 1;
+    ep->unsafe_value()->ui64 = 18446744073709551615ULL;
+    ep->commit_value_changes();
+
+    // json
+    auto ep2 = create<TBasic>("t2");
+    ep2->from_json(ep->to_json());
+    CHECK(ep2->get<int64_t>("t2.i64") == -9223372036854775807LL - 1);
+    CHECK(ep2->get<uint64_t>("t2.ui64") == 18446744073709551615ULL);
+
+    // yaml(fkYAML 0.5.0 起精确支持 int64/uint64 全域)
+    auto ep3 = create<TBasic>("t3");
+    ep3->from_yaml(ep->to_yaml());
+    CHECK(ep3->get<int64_t>("t3.i64") == -9223372036854775807LL - 1);
+    CHECK(ep3->get<uint64_t>("t3.ui64") == 18446744073709551615ULL);
+
+    // xml
+    auto ep4 = create<TBasic>("t4");
+    ep4->from_xml(ep->to_xml());
+    CHECK(ep4->get<int64_t>("t4.i64") == -9223372036854775807LL - 1);
+    CHECK(ep4->get<uint64_t>("t4.ui64") == 18446744073709551615ULL);
+
+    // toml: 整数即 int64, i64 双边界精确; ui64 max 超出 int64 会回绕, 属 toml 格式限制(不测)
+    auto ep5 = create<TBasic>("t5");
+    ep5->from_toml(ep->to_toml());
+    CHECK(ep5->get<int64_t>("t5.i64") == -9223372036854775807LL - 1);
+    ep->unsafe_value()->ui64 = 9223372036854775807ULL;
+    ep->commit_value_changes();
+    auto ep6 = create<TBasic>("t6");
+    ep6->from_toml(ep->to_toml());
+    CHECK(ep6->get<uint64_t>("t6.ui64") == 9223372036854775807ULL);
+}
+
+// ---- 空指针成员各格式往返(空值以 null/空元素表达) ----
+
+static void test_null_ptr_roundtrip()
+{
+    auto ep = create<TPtr>("p");
+    CHECK(ep->debug_string().find("nullsp = nullptr") != std::string::npos);
+
+    auto ep2 = create<TPtr>("p2");
+    ep2->from_yaml(ep->to_yaml());
+    CHECK(ep2->debug_string().find("nullsp = nullptr") != std::string::npos);
+    CHECK(ep2->get<int>("p2.sp.0.x") == 3); // 非空指针不受影响
+
+    auto ep3 = create<TPtr>("p3");
+    ep3->from_toml(ep->to_toml());
+    CHECK(ep3->debug_string().find("nullsp = nullptr") != std::string::npos);
+    CHECK(ep3->get<int>("p3.sp.0.x") == 3);
+
+    auto ep4 = create<TPtr>("p4");
+    ep4->from_xml(ep->to_xml());
+    CHECK(ep4->debug_string().find("nullsp = nullptr") != std::string::npos);
+    CHECK(ep4->get<int>("p4.sp.0.x") == 3);
+}
+
+int main()
+{
+    test_numeric_string_parsing();
+    test_buffer_plain_text();
+    test_toml_null();
+    test_yaml_null();
+    test_int64_boundary_roundtrip();
+    test_null_ptr_roundtrip();
+    test_comments_output();
+    test_root_comment_and_hidden_param();
+    test_create_with_defval();
+    test_ptr_create_remove();
+    test_container_edit_and_roundtrip();
+    test_command_line_foreign_and_eq();
+    test_unknown_and_type_mismatch();
+    test_string_escape_roundtrip();
+    test_buffer_envar_all_formats();
+    test_xml_special_map_key();
+    std::cout << "[OK] coverage" << std::endl;
+    return 0;
+}

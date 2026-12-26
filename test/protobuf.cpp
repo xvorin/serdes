@@ -123,12 +123,68 @@ static void test_pb_subtree()
     CHECK_STR_CONTAINS(ep->to_pbtxt(), "sub: \"/tmp/serdes_test/unit_pb_subtree/sub.json\"");
 }
 
+// TStl 全字段 pbtxt/pbbin 往返: 嵌套 STL(vvi/mvi)、map<enum,string>(mek)、unordered 容器(uss/umis)
+static void test_pb_full_stl_roundtrip()
+{
+    auto ep = create<TStl>("s");
+
+    // pbtxt 往返(全字段)
+    auto ep2 = create<TStl>("s2");
+    ep2->from_pbtxt(ep->to_pbtxt());
+    const auto v2 = ep2->value();
+    CHECK(v2.vi == std::vector<int>({ 1, 2, 3 }));
+    CHECK(v2.ls == std::list<std::string>({ "a", "b" }));
+    CHECK(v2.mi.size() == 2 && v2.mi.at("one") == 1 && v2.mi.at("two") == 2);
+    CHECK(v2.umis.size() == 2 && v2.umis.at(1) == "u1" && v2.umis.at(2) == "u2");
+    CHECK(v2.si == std::set<int>({ 5, 6 }));
+    CHECK(v2.uss.size() == 2 && v2.uss.count("x") == 1 && v2.uss.count("y") == 1);
+    CHECK(v2.vvi.size() == 2 && v2.vvi[0] == std::vector<int>({ 1, 2 }) && v2.vvi[1] == std::vector<int>({ 3 }));
+    CHECK(v2.mvi.size() == 1 && v2.mvi.at("k") == std::vector<int>({ 7, 8 }));
+    CHECK(v2.vleaf.size() == 2 && v2.vleaf[0].x == 1 && v2.vleaf[1].y == "b");
+    CHECK(v2.mleaf.size() == 1 && v2.mleaf.at("L").x == 9 && v2.mleaf.at("L").y == "z");
+    CHECK(v2.mek.size() == 1 && v2.mek.at(TColor::RED) == "red"); // map<enum,string> key 走名字
+
+    // pbbin 往返(同字段)
+    auto ep3 = create<TStl>("s3");
+    ep3->from_pbbin(ep->to_pbbin());
+    const auto v3 = ep3->value();
+    CHECK(v3.vvi.size() == 2 && v3.vvi[1] == std::vector<int>({ 3 }));
+    CHECK(v3.mvi.size() == 1 && v3.mvi.at("k") == std::vector<int>({ 7, 8 }));
+    CHECK(v3.mleaf.size() == 1 && v3.mleaf.at("L").y == "z");
+    CHECK(v3.mek.size() == 1 && v3.mek.at(TColor::RED) == "red");
+}
+
+// 未注册名字的枚举值: 序列化跳过字段, 不再 SetEnum(nullptr) 崩溃
+struct PbEnumRoot {
+    TColor c = TColor::RED;
+};
+DEFINE_PARAM(PbEnumRoot, c, "c")
+
+static void test_pb_unregistered_enum()
+{
+    auto ep = create<PbEnumRoot>("pe");
+    ep->unsafe_value()->c = static_cast<TColor>(99); // 无 DEFINE_ENUM 注册的值
+    ep->commit_value_changes();
+
+    // 修复前: FindValueByName("") -> nullptr -> SetEnum(nullptr) 崩溃
+    const std::string pbtxt = ep->to_pbtxt();
+    CHECK(pbtxt.find("c:") == std::string::npos); // 字段被跳过
+
+    auto ep2 = create<PbEnumRoot>("pe2");
+    ep2->from_pbtxt(pbtxt); // 读回无该字段 -> 保持默认 RED
+    CHECK(ep2->get<TColor>("pe2.c") == TColor::RED);
+
+    ep->to_pbbin(); // 二进制方向同样不崩
+}
+
 int main()
 {
     test_pbdef();
     test_pbtxt_pbbin_roundtrip();
     test_pb_package();
     test_pb_subtree();
+    test_pb_full_stl_roundtrip();
+    test_pb_unregistered_enum();
     std::cout << "[OK] protobuf" << std::endl;
     return 0;
 }

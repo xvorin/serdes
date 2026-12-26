@@ -17,6 +17,29 @@ cd build && ctest --output-on-failure
 - `BUILD_EXAMPLES`/`BUILD_TESTS` 默认均为 OFF，不需要时省略对应参数
 - 不要在 `example/` 内直接执行 `cmake .`：该目录被禁止独立配置，会提示从根目录构建
 
+# 第三方依赖更新
+
+`3rd/` 下的 fkYAML/nlohmann/pugixml/toml11 为 vendored 单文件副本，用 `3rd/update.sh` 一键更新到上游最新 release（`3rd/protobuf` 是 git 子模块，不在此脚本管理范围）：
+
+```bash
+3rd/update.sh                       # 原封更新全部(上游文件原样落地, 不打本地补丁)
+3rd/update.sh --patch               # 全部更新并重新应用本地定制补丁
+3rd/update.sh fkYAML toml11         # 只更新指定依赖(原封)
+3rd/update.sh --patch fkYAML        # 更新指定依赖并打补丁
+```
+
+- 指定版本(默认取 GitHub latest release)：
+```bash
+toml11_TAG=v4.4.0 3rd/update.sh toml11
+```
+- 本地定制补丁(仅 `--patch` 时应用，更新后务必跑一遍构建与测试)：
+  - fkYAML：浮点输出改用 `to_chars`/`max_digits10` 保证可往返(上游默认 6 位有效数字会丢精度)
+  - pugixml：`pugiconfig.hpp` 打开 `PUGIXML_HEADER_ONLY`(serdes 为纯头文件库, pugixml 随 include 自动编译)
+- 更新后验证：
+```bash
+cmake --build build -j8 && cd build && ctest --output-on-failure
+```
+
 # 简单示例
 ```
 #include <serdes/serdes.h>
