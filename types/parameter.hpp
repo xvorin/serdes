@@ -76,6 +76,12 @@ struct ParameterAttributes {
     ChangeConfirmer confirmer; // 变更前确认(basic/enum): 返回 false 拒绝本次变更
     ChangeAnnouncer announcer; // 变更后广播(composite/ptr): REMOVE 时 node 为 nullptr
 
+    // 运行期对外序列化/反序列化开关(默认不跳过; 经 entity 的 enable_serialize/
+    // enable_deserialize 切换; 仅作用于文本/pb 后端, PST_STRU 不受影响;
+    // 运行期状态不参与 merge; 仅对象成员粒度可设置, 容器元素/指针内部节点会被重建而失效)
+    bool skip_serialize = false;
+    bool skip_deserialize = false;
+
     /// 合并 other 到自身(同名成员二次注册的场景), 规则:
     ///  - comment/verinfo: 取更长者(视为注册信息更完整)
     ///  - confirmer/announcer: 自身为空时继承 other

@@ -176,6 +176,9 @@ public:
         auto& tout = (*static_cast<::toml::ordered_value*>(out));
         tout = ::toml::ordered_table();
         for (const auto& child : p->sorted_children()) {
+            if (child->attris.skip_serialize) {
+                continue;
+            }
             auto& tchild = tout[child->subkey];
             child->serialize(&tchild);
         }
@@ -193,6 +196,9 @@ public:
         // 只认领与已注册子节点同名的 key
         for (const auto& child_pair : p->children()) {
             const auto& child = child_pair.second;
+            if (child->attris.skip_deserialize) {
+                continue;
+            }
             if (!tin.contains(child->subkey)) {
                 continue;
             }

@@ -96,6 +96,9 @@ public:
     {
         auto& jout = (*static_cast<nlohmann::ordered_json*>(out));
         for (const auto& child : p->sorted_children()) {
+            if (child->attris.skip_serialize) {
+                continue;
+            }
             nlohmann::ordered_json& jchild = jout[child->subkey];
             child->serialize(&jchild);
         }
@@ -111,6 +114,9 @@ public:
         // 只认领与已注册子节点同名的 key
         for (const auto& child_pair : p->children()) {
             const auto& child = child_pair.second;
+            if (child->attris.skip_deserialize) {
+                continue;
+            }
             auto iter = jin.find(child->subkey);
             if (iter != jin.end()) {
                 child->deserialize(&(*iter));
@@ -296,7 +302,6 @@ private:
         }
     }
 };
-
 
 // ---- 文本 <-> DOM(供 api 与子树内容读写共用) ----
 namespace json {

@@ -177,6 +177,32 @@ static void test_pb_unregistered_enum()
     ep->to_pbbin(); // 二进制方向同样不崩
 }
 
+// 运行期字段裁剪: write-skip 同步裁剪 schema(按 index 现生成), pbtxt 无字段;
+// read-skip 时 schema 仍在(接受输入), 解析忽略该字段保持默认值
+static void test_pb_skip()
+{
+    auto ep = create<TLeaf>("l");
+    ep->enable_serialize("l.x", false);
+    ep->set("l.x", "5");
+    const std::string pbtxt = ep->to_pbtxt();
+    CHECK(pbtxt.find("x:") == std::string::npos);
+    CHECK_STR_CONTAINS(pbtxt, "y:");
+    CHECK(ep->to_pbdef("l").find("int32 x") == std::string::npos); // 按 index 现生成
+    CHECK_STR_CONTAINS(ep->to_pbdef(), "int32 x"); // 无参重载为构造期快照, 不随开关变化
+
+    auto ep2 = create<TLeaf>("l2");
+    ep2->enable_deserialize("l2.x", false);
+    ep2->from_pbtxt(ep->to_pbtxt());
+    CHECK(ep2->get<int>("l2.x") == 1); // 保持默认
+    CHECK(ep2->get<std::string>("l2.y") == "y");
+
+    auto ep3 = create<TLeaf>("l3");
+    ep3->enable_deserialize("l3.x", false);
+    ep3->from_pbtxt("x: 7\ny: \"pb\""); // 输入含 x -> 读跳过
+    CHECK(ep3->get<int>("l3.x") == 1);
+    CHECK(ep3->get<std::string>("l3.y") == "pb");
+}
+
 int main()
 {
     test_pbdef();
@@ -185,6 +211,7 @@ int main()
     test_pb_subtree();
     test_pb_full_stl_roundtrip();
     test_pb_unregistered_enum();
+    test_pb_skip();
     std::cout << "[OK] protobuf" << std::endl;
     return 0;
 }

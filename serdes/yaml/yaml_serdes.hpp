@@ -99,6 +99,9 @@ public:
         auto& yout = (*static_cast<fkyaml::ordered_node*>(out));
         yout = fkyaml::ordered_node::mapping();
         for (const auto& child : p->sorted_children()) {
+            if (child->attris.skip_serialize) {
+                continue;
+            }
             auto& ychild = yout[child->subkey];
             child->serialize(&ychild);
         }
@@ -114,6 +117,9 @@ public:
         // 只认领与已注册子节点同名的 key
         for (const auto& child_pair : p->children()) {
             const auto& child = child_pair.second;
+            if (child->attris.skip_deserialize) {
+                continue;
+            }
             if (!yin.contains(child->subkey)) {
                 continue;
             }
@@ -295,7 +301,6 @@ private:
         }
     }
 };
-
 
 // ---- 文本 <-> DOM(供 api 与子树内容读写共用) ----
 namespace yaml {

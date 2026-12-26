@@ -435,6 +435,9 @@ class ProtobufSerdes<T, typename std::enable_if<is_subtree<T>::value>::type> : p
                 auto current = detail::ProtobufMessage(ctx.root());
                 detail::EnterProtobufMessageGuard guard(ctx, current);
                 for (auto& child : parameter->sorted_children()) {
+                    if (child->attris.skip_serialize) {
+                        continue;
+                    }
                     child->serialize(out);
                 }
                 return;
@@ -445,6 +448,9 @@ class ProtobufSerdes<T, typename std::enable_if<is_subtree<T>::value>::type> : p
                                                    : ctx.mutable_message(parent, field_name);
             detail::EnterProtobufMessageGuard guard(ctx, current);
             for (auto& child : parameter->sorted_children()) {
+                if (child->attris.skip_serialize) {
+                    continue;
+                }
                 child->serialize(out);
             }
             return;
@@ -480,6 +486,9 @@ class ProtobufSerdes<T, typename std::enable_if<is_subtree<T>::value>::type> : p
                 auto current = detail::ProtobufMessage(ctx.root());
                 detail::EnterProtobufMessageGuard guard(ctx, current);
                 for (auto& child : parameter->sorted_children()) {
+                    if (child->attris.skip_deserialize) {
+                        continue;
+                    }
                     child->deserialize(in);
                 }
                 return;
@@ -490,6 +499,9 @@ class ProtobufSerdes<T, typename std::enable_if<is_subtree<T>::value>::type> : p
                                                    : ctx.mutable_message(parent, field_name);
             detail::EnterProtobufMessageGuard guard(ctx, current);
             for (auto& child : parameter->sorted_children()) {
+                if (child->attris.skip_deserialize) {
+                    continue;
+                }
                 child->deserialize(in);
             }
             return;
@@ -577,6 +589,9 @@ class ProtobufSerdes<T, typename std::enable_if<is_object<T>::value>::type> : pu
             // 处理下一级
             detail::EnterProtobufMessageGuard guard(ctx, current);
             for (auto& child : parameter->sorted_children()) {
+                if (child->attris.skip_serialize) {
+                    continue;
+                }
                 child->serialize(out);
             }
             return;
@@ -588,6 +603,9 @@ class ProtobufSerdes<T, typename std::enable_if<is_object<T>::value>::type> : pu
                                                : ctx.mutable_message(parent, field_name);
         detail::EnterProtobufMessageGuard guard(ctx, current);
         for (auto& child : parameter->sorted_children()) {
+            if (child->attris.skip_serialize) {
+                continue;
+            }
             child->serialize(out);
         }
     }
@@ -602,6 +620,9 @@ class ProtobufSerdes<T, typename std::enable_if<is_object<T>::value>::type> : pu
             auto current = detail::ProtobufMessage(ctx.root());
             detail::EnterProtobufMessageGuard guard(ctx, current);
             for (auto& child : parameter->sorted_children()) {
+                if (child->attris.skip_deserialize) {
+                    continue;
+                }
                 child->deserialize(in);
             }
             return;
@@ -613,6 +634,9 @@ class ProtobufSerdes<T, typename std::enable_if<is_object<T>::value>::type> : pu
 
         detail::EnterProtobufMessageGuard guard(ctx, current);
         for (auto& child : parameter->sorted_children()) {
+            if (child->attris.skip_deserialize) {
+                continue;
+            }
             child->deserialize(in);
         }
     }
@@ -649,6 +673,9 @@ class ProtobufSerdes<T, typename std::enable_if<is_sequence<T>::value || is_set<
 
             // 处理下一级
             detail::EnterProtobufMessageGuard guard(ctx, current);
+            if (child->attris.skip_serialize) {
+                continue;
+            }
             child->serialize(out);
         }
     }
@@ -684,6 +711,9 @@ class ProtobufSerdes<T, typename std::enable_if<is_sequence<T>::value || is_set<
             const auto subkey = std::to_string(i);
             detail::EnterProtobufMessageGuard guard(ctx, current);
             auto child = ParameterPrototype::create_parameter(parameter->detail, subkey, parameter);
+            if (child->attris.skip_deserialize) {
+                continue;
+            }
             child->deserialize(in);
             parameter->mutable_children()->emplace(subkey, child);
         }
@@ -740,6 +770,9 @@ class ProtobufSerdes<T, typename std::enable_if<is_map<T>::value>::type> : publi
 
                 // 处理下一级
                 detail::EnterProtobufMessageGuard guard(ctx, current);
+                if (child->attris.skip_serialize) {
+                    continue;
+                }
                 child->serialize(out);
             }
         }
@@ -791,6 +824,9 @@ class ProtobufSerdes<T, typename std::enable_if<is_map<T>::value>::type> : publi
                 // 处理下一级
                 detail::EnterProtobufMessageGuard guard(ctx, current);
                 auto child = ParameterPrototype::create_parameter(parameter->detail, subkey, parameter);
+                if (child->attris.skip_deserialize) {
+                    continue;
+                }
                 child->deserialize(in);
                 parameter->mutable_children()->emplace(subkey, child);
             }

@@ -65,6 +65,18 @@ public:
     T value();
 
     /**
+     * 运行期字段裁剪开关(仅对外文本/pb 后端; PST_STRU 数据通道不受影响):
+     *  - enable_serialize(index, false): to_xxx 输出与 save 落盘跳过该字段
+     *  - enable_deserialize(index, false): from_xxx 解析时忽略该字段, 保持当前值
+     * 仅允许"对象成员"粒度: 目标节点的祖先链必须全为 PT_OBJECT——容器元素/
+     * 指针内部节点会被重建(标志留不住), 根节点无成员语义, 违规抛 TypeNotSupport;
+     * 容器字段/subtree 字段整体生效; 实例内生效, 不影响其他实例。
+     */
+    void enable_serialize(const std::string& index, bool enable = true);
+
+    void enable_deserialize(const std::string& index, bool enable = true);
+
+    /**
      * 获取可修改的参数结构体，为避免参数修改与外部读取冲突，需使用 std::unique_lock<std::mutex> 锁进行访问
      */
     T* mutable_value(std::unique_lock<std::mutex>& holder);
@@ -159,6 +171,9 @@ public:
     std::string debug_string(const std::string& index = "");
 
 private:
+    // 运行期开关的公共实现: 调用方已持数据锁; 定位节点并校验"纯对象链"(祖先全为 PT_OBJECT)
+    std::shared_ptr<Parameter> skippable_parameter(const std::string& index);
+
     std::list<std::string> parse_index(const std::string& index);
     std::shared_ptr<Parameter> parameter(std::list<std::string> index);
 
@@ -271,6 +286,20 @@ T ParameterTree<T>::value()
 {
     std::lock_guard<std::mutex> guard(lock_);
     return value_;
+}
+
+template <typename T>
+void ParameterTree<T>::enable_serialize(const std::string& index, bool enable)
+{
+    std::lock_guard<std::mutex> guard(lock_);
+    skippable_parameter(index)->attris.skip_serialize = !enable;
+}
+
+template <typename T>
+void ParameterTree<T>::enable_deserialize(const std::string& index, bool enable)
+{
+    std::lock_guard<std::mutex> guard(lock_);
+    skippable_parameter(index)->attris.skip_deserialize = !enable;
 }
 
 template <typename T>
@@ -502,6 +531,25 @@ bool ParameterTree<T>::visit_subtree(const std::string& index, const std::functi
     }
     visitor(*sub);
     return true;
+}
+
+template <typename T>
+std::shared_ptr<Parameter> ParameterTree<T>::skippable_parameter(const std::string& index)
+{
+    auto p = parameter(parse_index(index)); // 调用方已持数据锁
+    if (!p) {
+        throw ParameterNotFound(index);
+    }
+    if (!p->parent.lock()) {
+        throw TypeNotSupport(index); // 根节点: 无成员槽位语义
+    }
+    // 祖先链必须全为对象: 容器元素/指针内部节点会被重建, skip 标志留不住
+    for (auto parent = p->parent.lock(); parent; parent = parent->parent.lock()) {
+        if (parent->type != ParameterType::PT_OBJECT) {
+            throw TypeNotSupport(index);
+        }
+    }
+    return p;
 }
 
 template <typename T>

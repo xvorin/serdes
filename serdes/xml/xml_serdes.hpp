@@ -178,6 +178,9 @@ public:
         auto& xout = (*static_cast<pugi::xml_node*>(out));
         xml_set_comment(xout, p->attris.comment);
         for (const auto& child : p->sorted_children()) {
+            if (child->attris.skip_serialize) {
+                continue;
+            }
             auto xchild = xml_append_element(xout, child->subkey);
             child->serialize(&xchild);
         }
@@ -195,9 +198,13 @@ public:
             }
 
             auto iter = children.find(xml_subkey_of(xchild));
-            if (iter != children.end()) {
-                iter->second->deserialize(&xchild);
+            if (iter == children.end()) {
+                continue;
             }
+            if (iter->second->attris.skip_deserialize) {
+                continue;
+            }
+            iter->second->deserialize(&xchild);
         }
     }
 };

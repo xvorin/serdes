@@ -505,6 +505,135 @@ static void test_null_ptr_roundtrip()
     CHECK(ep4->get<int>("p4.sp.0.x") == 3);
 }
 
+// ---- 运行期字段裁剪: enable_serialize / enable_deserialize ----
+
+static void test_skip_serialize()
+{
+    // 写跳过: 输出无该字段, 其余字段完好; PST_STRU 豁免(结构体缓存完整)
+    auto ep = create<TFileRoot>("t");
+    ep->set("t.i", "77");
+    ep->set("t.s", "skipme");
+    ep->enable_serialize("t.i", false);
+    const std::string j = ep->to_json();
+    CHECK(j.find("\"i\"") == std::string::npos);
+    CHECK_STR_CONTAINS(j, "\"s\": \"skipme\"");
+    CHECK(ep->value().i == 77);
+
+    auto ep2 = create<TFileRoot>("t2");
+    ep2->from_toml(ep->to_toml());
+    CHECK(ep2->get<std::string>("t2.s") == "skipme");
+    CHECK(ep2->get<int>("t2.i") == 1); // 缺失字段保持默认
+
+    // 恢复后重新输出
+    ep->enable_serialize("t.i", true);
+    auto ep3 = create<TFileRoot>("t3");
+    ep3->from_json(ep->to_json());
+    CHECK(ep3->get<int>("t3.i") == 77);
+
+    // 读跳过: 输入字段被忽略, 保持当前值; 其余字段正常解析
+    auto ep4 = create<TFileRoot>("t4");
+    ep4->set("t4.s", "keep");
+    ep4->enable_deserialize("t4.s", false);
+    ep4->from_json(R"({"s":"from input","i":5})");
+    CHECK(ep4->get<std::string>("t4.s") == "keep");
+    CHECK(ep4->get<int>("t4.i") == 5);
+
+    // 实例隔离: 两实例开关互不影响
+    auto epA = create<TFileRoot>("ta");
+    auto epB = create<TFileRoot>("tb");
+    epA->enable_serialize("ta.i", false);
+    CHECK(epA->to_json().find("\"i\"") == std::string::npos);
+    CHECK_STR_CONTAINS(epB->to_json(), "\"i\"");
+
+    // yaml/xml 同
+    auto ep5 = create<TFileRoot>("t5");
+    ep5->enable_serialize("t5.s", false);
+    CHECK(ep5->to_yaml().find("s:") == std::string::npos);
+    CHECK(ep5->to_xml().find("<s>") == std::string::npos);
+    CHECK_STR_CONTAINS(ep5->to_toml(), "i = 1");
+}
+
+static void test_skip_containers_and_validation()
+{
+    // 容器字段整体跳过
+    auto ep = create<TStl>("s");
+    ep->enable_serialize("s.vi", false);
+    const std::string j = ep->to_json();
+    CHECK(j.find("\"vi\"") == std::string::npos);
+    CHECK_STR_CONTAINS(j, "\"ls\"");
+    CHECK(ep->value().vi == std::vector<int>({ 1, 2, 3 })); // PST_STRU 豁免
+
+    // 准入校验: 容器元素/元素内成员/指针内部节点/根 -> TypeNotSupport
+    CHECK_THROW(ep->enable_serialize("s.vi.0", false), TypeNotSupport);
+    CHECK_THROW(ep->enable_serialize("s.vleaf.0.x", false), TypeNotSupport);
+    CHECK_THROW(ep->enable_deserialize("s.vi.0", false), TypeNotSupport);
+    auto epp = create<TPtr>("p");
+    CHECK_THROW(epp->enable_serialize("p.sp.0", false), TypeNotSupport);
+    auto epr = create<TFileRoot>("r");
+    CHECK_THROW(epr->enable_serialize("r", false), TypeNotSupport);
+    CHECK_THROW(epr->enable_serialize("r.nope", false), ParameterNotFound);
+    // 合法: vector<object> 字段本身与纯对象链成员
+    ep->enable_serialize("s.vleaf", false);
+    CHECK(ep->to_json().find("\"vleaf\"") == std::string::npos);
+    ep->enable_serialize("s.vleaf", true);
+    auto ep2 = create<TStl>("s2");
+    ep2->enable_deserialize("s2.mleaf", false); // 读跳过按实例设置
+    ep2->from_json(ep->to_json()); // 输入含 mleaf -> 被忽略
+    CHECK(ep2->value().mleaf.size() == 1); // 保持默认值 {"L":{9,"z"}}
+    CHECK(ep2->value().mleaf.at("L").x == 9);
+    CHECK(ep2->value().mi.at("one") == 1); // 其余字段正常解析
+}
+
+static void test_skip_subtree()
+{
+    const std::string dir = testutil::make_dir("unit_skip_subtree");
+    testutil::write_file(dir + "/sub.json", R"({"x":9,"y":"sub"})");
+
+    auto ep = create<TSubtreeRoot>("r");
+    ep->from_json("{\"i\":2,\"sub\":\"" + dir + "/sub.json\"}");
+    CHECK(ep->get<int>("r.sub.x") == 9);
+
+    // 写跳过: 主配置不输出路径, save 不落子文件
+    ep->enable_serialize("r.sub", false);
+    CHECK(ep->to_json().find("\"sub\"") == std::string::npos);
+    ep->set("r.sub.x", "66");
+    ep->set_sink_file(dir + "/main.json", ParameterSerdesType::PST_JSON);
+    ep->save();
+    CHECK_STR_CONTAINS(testutil::read_file(dir + "/main.json"), "\"i\": 2");
+    CHECK(testutil::read_file(dir + "/main.json").find("\"sub\"") == std::string::npos);
+    CHECK_STR_CONTAINS(testutil::read_file(dir + "/sub.json"), "\"x\":9"); // 子文件未被重写
+
+    // 读跳过: 输入路径被忽略, 子树保持当前内容
+    ep->enable_deserialize("r.sub", false);
+    ep->from_json("{\"i\":3,\"sub\":\"" + dir + "/sub.json\"}");
+    CHECK(ep->get<int>("r.i") == 3);
+    CHECK(ep->get<int>("r.sub.x") == 66);
+
+    // 恢复子树开关, 测试子树内部成员跳过
+    ep->enable_serialize("r.sub", true);
+    ep->enable_deserialize("r.sub", true);
+
+    // 写跳过(子树内部成员): save 写子文件时跳过该字段
+    ep->enable_serialize("r.sub.y", false);
+    ep->set("r.sub.y", "savedY");
+    ep->save();
+    const auto sub_content = testutil::read_file(dir + "/sub.json");
+    CHECK(sub_content.find("\"y\"") == std::string::npos);
+    CHECK_STR_CONTAINS(sub_content, "\"x\": 66");
+
+    // 子文件缺 y -> 重新 load 保持内存值
+    ep->reload_subtree("r.sub", ParameterSerdesType::PST_JSON);
+    CHECK(ep->get<std::string>("r.sub.y") == "savedY");
+    CHECK(ep->get<int>("r.sub.x") == 66);
+
+    // 读跳过(子树内部成员): 子文件里的字段被忽略, 保持内存值
+    ep->enable_deserialize("r.sub.y", false);
+    testutil::write_file(dir + "/sub.json", R"({"x":77,"y":"externalY"})");
+    ep->reload_subtree("r.sub", ParameterSerdesType::PST_JSON);
+    CHECK(ep->get<int>("r.sub.x") == 77); // 未跳过的字段正常更新
+    CHECK(ep->get<std::string>("r.sub.y") == "savedY");
+}
+
 int main()
 {
     test_numeric_string_parsing();
@@ -525,6 +654,9 @@ int main()
     test_string_escape_roundtrip();
     test_buffer_envar_all_formats();
     test_xml_special_map_key();
+    test_skip_serialize();
+    test_skip_containers_and_validation();
+    test_skip_subtree();
     std::cout << "[OK] coverage" << std::endl;
     return 0;
 }

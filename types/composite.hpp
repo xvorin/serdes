@@ -37,7 +37,6 @@ public:
     void insert_child(std::shared_ptr<Parameter> param);
     virtual std::list<std::shared_ptr<Parameter>> sorted_children(SortCompareCallback cb = nullptr) const override;
 
-public:
 protected:
     SortCompareCallback sort_children_strategy;
 

@@ -149,6 +149,9 @@ class ProtobufDefineSerdes<T, typename std::enable_if<is_subtree<T>::value>::typ
         if (!ctx.contains(type_name)) {
             detail::EnterProtobufDefineMessageGuard guard(ctx, type_name);
             for (auto& child : parameter->sorted_children()) {
+                if (child->attris.skip_serialize) {
+                    continue; // write-skip 字段同步从 schema 裁剪
+                }
                 child->serialize(out);
             }
         }
@@ -211,6 +214,9 @@ class ProtobufDefineSerdes<T, typename std::enable_if<is_object<T>::value>::type
         if (!ctx.contains(type_name)) {
             detail::EnterProtobufDefineMessageGuard guard(ctx, type_name);
             for (auto& child : parameter->sorted_children()) {
+                if (child->attris.skip_serialize) {
+                    continue; // write-skip 字段同步从 schema 裁剪
+                }
                 child->serialize(out);
             }
         }
