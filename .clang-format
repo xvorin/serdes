@@ -1,0 +1,41 @@
+BasedOnStyle: WebKit
+NamespaceIndentation: None
+ColumnLimit: 0                        # ① 禁用列宽限制，核心改动
+AllowShortFunctionsOnASingleLine: None # ② 禁止短函数被强制放在一行
+AlwaysBreakTemplateDeclarations: true  # clang-format 6 只认 true/false，Yes 会直接解析失败
+
+ReflowComments: false                  # ③ 避免重新格式化注释换行
+PenaltyExcessCharacter: 0               # ④ 降低“超出列宽”的惩罚，减少合并动机
+AlignAfterOpenBracket: DontAlign        # ⑤ 不要在括号后对齐，保留原有换行
+
+# ---------------------------------------------------------------------------
+# include 归类: 对应项目规范「按亲疏关系分 5 簇, 由近及远, 簇间空行」。
+#
+# IncludeBlocks: Preserve —— 保留人工/评审排好的分簇(空行分隔的块原样保留),
+# 仅在每个簇内按字母序排序。不用 Regroup: 带引号的第三方头(如 "serdes/serdes.h")
+# 与本项目头同为 "..." 引用, 静态正则无法区分, Regroup 会把它们并进本项目簇,
+# 保存时冲掉手工分簇。簇1(main header)仍由 IncludeIsMainRegex 自动置顶。
+# ---------------------------------------------------------------------------
+SortIncludes: true
+IncludeBlocks: Preserve
+IncludeIsMainRegex: '(_impl)?$'
+IncludeCategories:
+  # 簇2: 本项目头文件(双引号, 固定基点 evix/..., 禁止 ../)
+  - Regex: '^"'
+    Priority: 2
+  # 簇3: 三方库 (已知前缀的尖括号引用)
+  - Regex: '^<(glog|gflags|opencv2|protobuf|google|yaml-cpp|nlohmann|fmt|spdlog|ihs-|afl)'
+    Priority: 3
+  # 簇5: 系统/POSIX 头文件(带子目录的 <sys/...>, <netinet/...>, <arpa/...> 等).
+  # 必须排在三方库之后(让已知三方前缀先命中)、兜底之前(否则会被当成三方).
+  - Regex: '^<(sys|netinet|net|arpa|bits|linux|asm)/'
+    Priority: 5
+  # 簇5: 标准 C 头文件(<xxx.h>)
+  - Regex: '^<[^/]*\.h>'
+    Priority: 5
+  # 簇4: 标准 C++ 头文件(<xxx>, 无扩展名无斜杠)
+  - Regex: '^<[^/.]*>'
+    Priority: 4
+  # 兜底: 其余尖括号一律归三方
+  - Regex: '^<'
+    Priority: 3

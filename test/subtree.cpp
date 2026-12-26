@@ -129,9 +129,11 @@ static void test_subtree_errors()
 {
     const std::string dir = testutil::make_dir("unit_subtree_err");
 
-    // 文件缺失 -> BadFile
+    // 文件缺失 -> 按默认值创建子文件, 加载不抛异常
     auto ep = create<TSubtreeRoot>("r");
-    CHECK_THROW({ ep->from_json(R"({"sub":"/tmp/serdes_test/unit_subtree_err/missing.json"})"); }, BadFile);
+    ep->from_json(R"({"sub":"/tmp/serdes_test/unit_subtree_err/missing.json"})");
+    CHECK(!testutil::read_file(dir + "/missing.json").empty());
+    CHECK(ep->get<int>("r.sub.x") == 1);
 
     // 子文件内容非法(同格式解析失败) -> ParseJsonException
     testutil::write_file(dir + "/bad.json", "{not json");
@@ -395,22 +397,24 @@ static void test_subtree_pbbin_file()
 }
 #endif
 
-// 子文件缺失属于"配置有误": 不应被当成主配置缺失而用默认值覆盖主文件
+// 子文件缺失: 按默认值创建缺失的子文件, 不应被当成主配置缺失而用默认值覆盖主文件
 static void test_subtree_missing_child()
 {
     const std::string dir = testutil::make_dir("unit_subtree_missing_child");
 
-    // 单层: 主文件引用不存在的 sub.json
+    // 单层: 主文件引用不存在的 sub.json -> 创建默认子文件, 主文件保持原样
     testutil::write_file(dir + "/main.json", R"({"i":5,"sub":"/tmp/serdes_test/unit_subtree_missing_child/sub.json"})");
     auto ep = create<TSubtreeRoot>("rm");
-    CHECK_THROW({ ep->set_sink_file(dir + "/main.json", ParameterSerdesType::PST_JSON); }, BadFile);
+    ep->set_sink_file(dir + "/main.json", ParameterSerdesType::PST_JSON);
+    CHECK(!testutil::read_file(dir + "/sub.json").empty());
     CHECK_STR_CONTAINS(testutil::read_file(dir + "/main.json"), "\"i\":5"); // 主配置未被默认值覆盖
 
-    // 嵌套: 中间层存在, 最深层缺失
+    // 嵌套: 中间层存在, 最深层缺失 -> 创建默认叶子文件, 上层文件保持原样
     testutil::write_file(dir + "/nest_mid.json", R"({"m":1,"leaf":"/tmp/serdes_test/unit_subtree_missing_child/nest_leaf.json"})");
     testutil::write_file(dir + "/nest_main.json", R"({"i":6,"mid":"/tmp/serdes_test/unit_subtree_missing_child/nest_mid.json"})");
     auto epr = create<TNestedRoot>("rmn");
-    CHECK_THROW({ epr->set_sink_file(dir + "/nest_main.json", ParameterSerdesType::PST_JSON); }, BadFile);
+    epr->set_sink_file(dir + "/nest_main.json", ParameterSerdesType::PST_JSON);
+    CHECK(!testutil::read_file(dir + "/nest_leaf.json").empty());
     CHECK_STR_CONTAINS(testutil::read_file(dir + "/nest_main.json"), "\"i\":6");
     CHECK_STR_CONTAINS(testutil::read_file(dir + "/nest_mid.json"), "\"m\":1");
 }

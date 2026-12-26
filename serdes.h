@@ -592,6 +592,15 @@ std::shared_ptr<SerdesTree<T>> create(const std::string& root = "root")
 }
 
 template <typename T>
+std::shared_ptr<SerdesTree<T>> create(const std::string& root, const T& defval)
+{
+    auto tree = SerdesTree<T>::create_instance(root);
+    tree->commit_value_changes(defval);
+    tree->commit_model_changes();
+    return tree;
+}
+
+template <typename T>
 std::shared_ptr<SerdesTree<T>> instance(const std::string& root)
 {
     return SerdesTree<T>::get_or_create_instance(root);

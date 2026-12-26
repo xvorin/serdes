@@ -2,6 +2,7 @@
 
 #include "serdes/serdes/serdes.hpp"
 #include "serdes/types/traits.hpp"
+#include "serdes/utils/utils.hpp"
 
 #include <serdes/3rd/toml11/toml.hpp>
 
@@ -10,6 +11,23 @@
 #include <type_traits>
 
 namespace xvorin::serdes {
+
+namespace detail {
+
+// toml11 每条注释对应一行输出, 多行注释按行拆分后逐行写入
+inline void append_comment(::toml::ordered_value& tout, const std::string& comment)
+{
+    std::vector<std::string> lines;
+    utils::split(comment, lines, "\n");
+    for (auto line : lines) {
+        if (!line.empty() && line.back() == '\r') {
+            line.pop_back(); // 兼容 CRLF 行尾
+        }
+        tout.comments().push_back(line);
+    }
+}
+
+} // namespace detail
 
 template <typename T, typename E = void> //[T]ype & [E]nable
 class TomlSerdes : public Serdes {
@@ -24,9 +42,7 @@ class TomlSerdes<T, typename std::enable_if<is_basic<T>::value && !is_extension_
         auto& tout = (*static_cast<::toml::ordered_value*>(out));
         assign(tout, parameter->value, typename std::is_floating_point<T>::type());
 
-        if (!parameter->comment.empty()) {
-            tout.comments().push_back(parameter->comment);
-        }
+        detail::append_comment(tout, parameter->comment);
     }
 
 private:
@@ -88,9 +104,7 @@ class TomlSerdes<T, typename std::enable_if<std::is_same<T, buffer>::value>::typ
         auto& tout = (*static_cast<::toml::ordered_value*>(out));
         tout = base64_encode(parameter->value);
 
-        if (!parameter->comment.empty()) {
-            tout.comments().push_back(parameter->comment);
-        }
+        detail::append_comment(tout, parameter->comment);
     }
 
     virtual void deserialize(std::shared_ptr<Parameter> p, const void* in) override
@@ -110,9 +124,7 @@ class TomlSerdes<T, typename std::enable_if<std::is_same<T, envar>::value>::type
         auto& tout = (*static_cast<::toml::ordered_value*>(out));
         tout = parameter->value.original();
 
-        if (!parameter->comment.empty()) {
-            tout.comments().push_back(parameter->comment);
-        }
+        detail::append_comment(tout, parameter->comment);
     }
 
     virtual void deserialize(std::shared_ptr<Parameter> p, const void* in) override
@@ -132,9 +144,7 @@ class TomlSerdes<T, typename std::enable_if<is_enum<T>::value>::type> : public S
         auto& tout = (*static_cast<::toml::ordered_value*>(out));
         tout = Converter<T>::to_string(parameter->value);
 
-        if (!parameter->comment.empty()) {
-            tout.comments().push_back(parameter->comment);
-        }
+        detail::append_comment(tout, parameter->comment);
     }
 
     virtual void deserialize(std::shared_ptr<Parameter> p, const void* in) override
@@ -158,9 +168,7 @@ public:
             child->serialize(&tchild);
         }
 
-        if (!p->comment.empty()) {
-            tout.comments().push_back(p->comment);
-        }
+        detail::append_comment(tout, p->comment);
     }
 
     virtual void deserialize(std::shared_ptr<Parameter> p, const void* in) override
@@ -194,9 +202,7 @@ class TomlSerdes<T, typename std::enable_if<is_subtree<T>::value>::type> : publi
                 parameter->save(parameter->profile()->serdes_type);
             }
             tout = parameter->path; // 默认: 输出路径字符串
-            if (!parameter->comment.empty()) {
-                tout.comments().push_back(parameter->comment);
-            }
+            detail::append_comment(tout, parameter->comment);
             return;
         }
 
@@ -274,9 +280,7 @@ class TomlSerdes<T, typename std::enable_if<is_map<T>::value>::type> : public Se
             child->serialize(&tchild);
         }
 
-        if (!parameter->comment.empty()) {
-            tout.comments().push_back(parameter->comment);
-        }
+        detail::append_comment(tout, parameter->comment);
     }
 
     virtual void deserialize(std::shared_ptr<Parameter> p, const void* in) override
@@ -315,9 +319,7 @@ class TomlSerdes<T, typename std::enable_if<is_set<T>::value>::type> : public Se
             tout.as_array().push_back(tchild);
         }
 
-        if (!parameter->comment.empty()) {
-            tout.comments().push_back(parameter->comment);
-        }
+        detail::append_comment(tout, parameter->comment);
     }
 
     virtual void deserialize(std::shared_ptr<Parameter> p, const void* in) override
