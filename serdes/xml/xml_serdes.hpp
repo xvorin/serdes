@@ -70,19 +70,6 @@ inline std::string xml_to_text(T v)
     return std::to_string(v);
 }
 
-// 数值/bool/string 统一走 Converter(与 set/命令行同一套解析规则:
-// 单字节整型按 int 中转、lowest()/max() 越界拒绝、严格 eof);
-// XML 加载语义保持"解析失败/越界时原值不动"(非法/越界抛 InvalidValueException, 此处吞掉)
-template <typename T>
-inline void xml_from_text(T& out, const std::string& s)
-{
-    try {
-        out = Converter<T>::from_string(s);
-    } catch (const InvalidValueException&) {
-        // 保持原值
-    }
-}
-
 template <typename T, typename E = void> //[T]ype & [E]nable
 class XmlSerdes : public Serdes {
 };
@@ -103,7 +90,7 @@ class XmlSerdes<T, typename std::enable_if<is_basic<T>::value && !is_extension_b
     {
         auto parameter = std::static_pointer_cast<TraitedParameter<T>>(p);
         auto& xin = (*static_cast<const pugi::xml_node*>(in));
-        xml_from_text(parameter->value, xin.text().as_string());
+        parameter->value = Converter<T>::from_string(xin.text().as_string());
     }
 };
 
@@ -124,7 +111,7 @@ class XmlSerdes<T, typename std::enable_if<std::is_same<T, buffer>::value>::type
         auto parameter = std::static_pointer_cast<TraitedParameter<T>>(p);
         auto& xin = (*static_cast<const pugi::xml_node*>(in));
         // 与 Converter<buffer> 一致: 整串合法 base64 才解码, 否则保留原串(手写明文不再部分解码成乱码)
-        parameter->value = Converter<buffer>::from_string(xin.text().as_string());
+        parameter->value = Converter<T>::from_string(xin.text().as_string());
     }
 };
 
@@ -144,7 +131,7 @@ class XmlSerdes<T, typename std::enable_if<std::is_same<T, envar>::value>::type>
     {
         auto parameter = std::static_pointer_cast<TraitedParameter<T>>(p);
         auto& xin = (*static_cast<const pugi::xml_node*>(in));
-        xml_from_text(parameter->value, xin.text().as_string());
+        parameter->value = Converter<T>::from_string(xin.text().as_string());
     }
 };
 

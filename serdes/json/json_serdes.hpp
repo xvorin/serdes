@@ -25,7 +25,10 @@ class JsonSerdes<T, typename std::enable_if<is_basic<T>::value && !is_extension_
     {
         auto parameter = std::static_pointer_cast<TraitedParameter<T>>(p);
         auto& jin = (*static_cast<const nlohmann::ordered_json*>(in));
-        parameter->value = jin.is_null() ? T() : jin.get<T>();
+        if (jin.is_null()) {
+            return; // 保持当前值
+        }
+        parameter->value = jin.get<T>();
     }
 };
 
@@ -43,7 +46,10 @@ class JsonSerdes<T, typename std::enable_if<std::is_same<T, buffer>::value>::typ
     {
         auto parameter = std::static_pointer_cast<TraitedParameter<T>>(p);
         auto& jin = (*static_cast<const nlohmann::ordered_json*>(in));
-        parameter->value = jin.is_null() ? T() : base64_decode(jin.get<std::string>());
+        if (jin.is_null()) {
+            return; // 保持当前值
+        }
+        parameter->value = Converter<T>::from_string(jin.get<std::string>());
     }
 };
 
@@ -61,12 +67,10 @@ class JsonSerdes<T, typename std::enable_if<std::is_same<T, envar>::value>::type
     {
         auto parameter = std::static_pointer_cast<TraitedParameter<T>>(p);
         auto& jin = (*static_cast<const nlohmann::ordered_json*>(in));
-        // envar与std::string可互转, 三目运算符会产生歧义, 须用if/else显式区分
         if (jin.is_null()) {
-            parameter->value = T();
-        } else {
-            parameter->value = jin.get<std::string>();
+            return; // 保持当前值
         }
+        parameter->value = Converter<T>::from_string(jin.get<std::string>());
     }
 };
 
@@ -84,7 +88,10 @@ class JsonSerdes<T, typename std::enable_if<is_enum<T>::value>::type> : public S
     {
         auto parameter = std::static_pointer_cast<TraitedParameter<T>>(p);
         auto& jin = (*static_cast<const nlohmann::ordered_json*>(in));
-        parameter->value = jin.is_null() ? T() : Converter<T>::from_string(jin.get<std::string>());
+        if (jin.is_null()) {
+            return; // 保持当前值
+        }
+        parameter->value = Converter<T>::from_string(jin.get<std::string>());
     }
 };
 

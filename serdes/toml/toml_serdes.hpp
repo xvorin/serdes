@@ -117,7 +117,7 @@ class TomlSerdes<T, typename std::enable_if<std::is_same<T, buffer>::value>::typ
         if (tin.is_empty()) { // null: 保持当前值
             return;
         }
-        parameter->value = base64_decode(tin.as_string());
+        parameter->value = Converter<T>::from_string(tin.as_string());
     }
 };
 
@@ -140,7 +140,7 @@ class TomlSerdes<T, typename std::enable_if<std::is_same<T, envar>::value>::type
         if (tin.is_empty()) { // null: 保持当前值
             return;
         }
-        parameter->value = tin.as_string();
+        parameter->value = Converter<T>::from_string(tin.as_string());
     }
 };
 
@@ -380,11 +380,11 @@ private:
     {
         auto parameter = std::static_pointer_cast<TraitedParameter<T>>(p);
         auto& tin = (*static_cast<const ::toml::ordered_value*>(in));
-
-        if (!tin.is_empty()) {
-            parameter->value = ParameterPrototype::create_parameter(parameter->detail, "0", parameter);
-            parameter->value->deserialize(in);
+        if (tin.is_empty()) {
+            return;
         }
+        parameter->value = ParameterPrototype::create_parameter(parameter->detail, "0", parameter);
+        parameter->value->deserialize(in);
     }
 };
 

@@ -26,9 +26,10 @@ class YamlSerdes<T, typename std::enable_if<is_basic<T>::value && !is_extension_
     {
         auto parameter = std::static_pointer_cast<TraitedParameter<T>>(p);
         auto& yin = (*static_cast<const fkyaml::ordered_node*>(in));
-        if (!yin.is_null()) {
-            parameter->value = yin.get_value<T>();
+        if (yin.is_null()) {
+            return;
         }
+        parameter->value = yin.get_value<T>();
     }
 };
 
@@ -46,9 +47,10 @@ class YamlSerdes<T, typename std::enable_if<std::is_same<T, buffer>::value>::typ
     {
         auto parameter = std::static_pointer_cast<TraitedParameter<T>>(p);
         auto& yin = (*static_cast<const fkyaml::ordered_node*>(in));
-        if (!yin.is_null()) {
-            parameter->value = base64_decode(yin.get_value<std::string>());
+        if (yin.is_null()) {
+            return; // 保持当前值
         }
+        parameter->value = Converter<T>::from_string(yin.get_value<std::string>());
     }
 };
 
@@ -66,9 +68,10 @@ class YamlSerdes<T, typename std::enable_if<std::is_same<T, envar>::value>::type
     {
         auto parameter = std::static_pointer_cast<TraitedParameter<T>>(p);
         auto& yin = (*static_cast<const fkyaml::ordered_node*>(in));
-        if (!yin.is_null()) {
-            parameter->value = yin.get_value<std::string>();
+        if (yin.is_null()) {
+            return; // 保持当前值
         }
+        parameter->value = Converter<T>::from_string(yin.get_value<std::string>());
     }
 };
 
@@ -295,10 +298,11 @@ private:
         auto parameter = std::static_pointer_cast<TraitedParameter<T>>(p);
         auto& yin = (*static_cast<const fkyaml::ordered_node*>(in));
 
-        if (!yin.is_null()) {
-            parameter->value = ParameterPrototype::create_parameter(parameter->detail, "0", parameter);
-            parameter->value->deserialize(in);
+        if (yin.is_null()) {
+            return; // 保持当前值
         }
+        parameter->value = ParameterPrototype::create_parameter(parameter->detail, "0", parameter);
+        parameter->value->deserialize(in);
     }
 };
 

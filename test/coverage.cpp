@@ -634,6 +634,45 @@ static void test_skip_subtree()
     CHECK(ep->get<std::string>("r.sub.y") == "savedY");
 }
 
+// ---- json null 统一语义: 保持当前值(定稿变更: 原为重置 T()) ----
+
+static void test_json_null_keeps_value()
+{
+    // basic/buffer/envar/enum 四个分支逐一锁定
+    auto ep = create<TBasic>("t");
+    ep->set("t.i32", "42");
+    ep->set("t.buf", "abc");
+    setenv("SERDES_TEST_ENV3", "/env3", 1);
+    ep->from_json(R"({"env":"${SERDES_TEST_ENV3}/x"})");
+    ep->set("t.s", "keep");
+
+    ep->from_json(R"({"i32":null,"buf":null,"env":null,"s":null})");
+    CHECK(ep->get<int32_t>("t.i32") == 42);
+    CHECK(ep->get<buffer>("t.buf") == std::string("abc"));
+    CHECK(ep->value().env.original() == "${SERDES_TEST_ENV3}/x");
+    CHECK(ep->get<std::string>("t.s") == "keep");
+
+    // enum 分支
+    auto epe = create<TEnumValid>("te");
+    epe->set("te.c", "BLUE");
+    epe->from_json(R"({"c":null})");
+    CHECK(epe->get<TColor>("te.c") == TColor::BLUE);
+}
+
+// ---- xml 解析严格化(定稿变更: 原为解析失败保持原值, 现为抛 InvalidValueException) ----
+
+static void test_xml_strict_parse()
+{
+    auto ep = create<TBasic>("t");
+    CHECK_THROW(ep->from_xml("<t><i8>12abc</i8></t>"), InvalidValueException); // 尾部垃圾
+    CHECK_THROW(ep->from_xml("<t><i8>300</i8></t>"), InvalidValueException);   // 越界
+    CHECK_THROW(ep->from_xml("<t><b>yes</b></t>"), InvalidValueException);     // bool 非法串
+    // 合法值照常
+    ep->from_xml("<t><i8>-128</i8><b>1</b></t>");
+    CHECK(ep->get<int8_t>("t.i8") == -128);
+    CHECK(ep->get<bool>("t.b") == true);
+}
+
 int main()
 {
     test_numeric_string_parsing();
@@ -657,6 +696,8 @@ int main()
     test_skip_serialize();
     test_skip_containers_and_validation();
     test_skip_subtree();
+    test_json_null_keeps_value();
+    test_xml_strict_parse();
     std::cout << "[OK] coverage" << std::endl;
     return 0;
 }
