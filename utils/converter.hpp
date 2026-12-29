@@ -1,13 +1,16 @@
 #pragma once
 
+#include "serdes/3rd/nlohmann/json.hpp"
 #include "serdes/types/extension/buffer.hpp"
 #include "serdes/utils/base64.hpp"
 #include "serdes/utils/utils.hpp"
 
 #include "serdes/types/prototype.hpp"
 
+#include <cerrno>
 #include <istream>
 #include <limits>
+#include <iomanip>
 #include <sstream>
 #include <string>
 #include <type_traits>
@@ -27,9 +30,13 @@ struct Converter<T, typename std::enable_if<std::is_arithmetic<T>::value>::type>
             return t ? "true" : "false";
         }
 
-        return std::to_string(t);
+        // 浮点: 最短可无损往返的十进制表示(grisu2 to_chars, 与 json dump 同源);
+        // 整型走 std::to_string。标签分发把浮点分支的实例化限制在浮点类型,
+        // 避免 nlohmann dtoa 的 static_assert 在整型/bool 上炸编译
+        return to_string_impl(t, std::is_floating_point<T>());
     }
 
+public:
     static T from_string(const std::string& s)
     {
         if (std::is_same<T, bool>::value) {
@@ -40,6 +47,23 @@ struct Converter<T, typename std::enable_if<std::is_arithmetic<T>::value>::type>
                 return false;
             }
             throw InvalidValueException(s);
+        }
+
+        // 浮点: strtod 解析(与 to_string 的输出对齐, nan/inf/-inf 均可反读);
+        // istringstream 的 num_get 在 libstdc++ 下不认这些字面量。
+        // 严格度与整型路径一致: 前缀可解析但尾部残留(如 "1.5x")、溢出(ERANGE)均拒绝
+        if (std::is_floating_point<T>::value) {
+            errno = 0;
+            char* end = nullptr;
+            const double d = std::strtod(s.c_str(), &end);
+            if (end == s.c_str() || *end != '\0' || errno == ERANGE) {
+                throw InvalidValueException(s);
+            }
+            const T v = static_cast<T>(d);
+            if (std::isfinite(d) && !std::isfinite(v)) {
+                throw InvalidValueException(s); // float 溢出(1e40 -> inf)不可静默
+            }
+            return v;
         }
 
         check_limits<T>(s);
@@ -61,6 +85,28 @@ struct Converter<T, typename std::enable_if<std::is_arithmetic<T>::value>::type>
     }
 
 private:
+    // 浮点: 有限值输出最短可无损往返的十进制表示(复用内置 nlohmann 的 grisu2 to_chars,
+    // 与 json dump 完全同源, 无编译器/三方库差异)。std::to_string 是固定 6 位小数,
+    // 25.0000001 会丢成 25.000000; ostream 默认 6 位有效数字同理。
+    // grisu2 to_chars 仅支持有限值(assert), nan/inf 在此兜底为通用文本
+    static std::string to_string_impl(T t, std::true_type /*浮点*/)
+    {
+        if (!std::isfinite(t)) {
+            std::ostringstream oss;
+            oss << std::setprecision(std::numeric_limits<T>::max_digits10) << t;
+            return oss.str();
+        }
+
+        char buf[32];
+        const auto end = ::nlohmann::detail::to_chars(buf, buf + sizeof(buf), t);
+        return std::string(buf, end);
+    }
+
+    static std::string to_string_impl(T t, std::false_type /*整型*/)
+    {
+        return std::to_string(t);
+    }
+
     template <typename U>
     static void check_limits(const std::string& s)
     {
@@ -174,6 +220,12 @@ struct Converter<T, typename std::enable_if<std::is_enum<T>::value>::type> {
                     return em.first;
                 }
             }
+        }
+
+        // 空串回退默认值, 与 to_string 对未注册枚举值输出空串对称:
+        // 否则 "默认/占位枚举值的实体 to_json 后无法 from_json 还原"(to/from 不对称)
+        if (s.empty()) {
+            return T();
         }
 
         throw InvalidValueException(s);

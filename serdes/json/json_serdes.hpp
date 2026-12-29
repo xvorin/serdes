@@ -284,8 +284,6 @@ class JsonSerdes<T, typename std::enable_if<is_set<T>::value>::type> : public Se
 // PTR
 template <typename T>
 class JsonSerdes<T, typename std::enable_if<is_smart_ptr<T>::value>::type> : public Serdes {
-public:
-private:
     virtual void serialize(std::shared_ptr<const Parameter> p, void* out) const override
     {
         auto parameter = std::static_pointer_cast<const TraitedParameter<T>>(p);

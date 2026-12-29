@@ -40,23 +40,48 @@ class TomlSerdes<T, typename std::enable_if<is_basic<T>::value && !is_extension_
     {
         auto parameter = std::static_pointer_cast<const TraitedParameter<T>>(p);
         auto& tout = (*static_cast<::toml::ordered_value*>(out));
-        assign(tout, parameter->value, typename std::is_floating_point<T>::type());
+        to_toml_value(tout, parameter->value, typename std::is_floating_point<T>::type());
 
         detail::append_comment(tout, parameter->attris.comment);
     }
 
-private:
-    // 浮点: toml11 默认只输出 6 位有效数字会丢精度, 显式用 max_digits10(可往返);
-    // 模板按调用方实例化, 避免非浮点类型也实例化浮点构造
+    virtual void deserialize(std::shared_ptr<Parameter> p, const void* in) override
+    {
+        auto parameter = std::static_pointer_cast<TraitedParameter<T>>(p);
+        auto& tin = (*static_cast<const ::toml::ordered_value*>(in));
+        if (tin.is_empty()) { // null(toml11 扩展): 与 json/yaml 语义一致, 保持当前值
+            return;
+        }
+        from_toml_value(parameter->value, tin);
+    }
+
+    // 浮点: 输出最短可无损往返的十进制表示(与 json/xml 输出风格一致)。
+    // 最短文本由 Converter 给出(复用 json 的 grisu2 to_chars); toml11 无法注入现成
+    // 文本, 只能配 %.{prec}g 语义的精度——直接取最短文本的有效数字位数,
+    // 即可复现同样的数字序列。非有限值( nan/inf )按 max_digits10 输出。
+    // 旧做法直接 max_digits10, 39.9 会输出成 39.899999999999999。
     template <typename U>
-    static void assign(::toml::ordered_value& out, const U& v, std::true_type)
+    static void to_toml_value(::toml::ordered_value& out, const U& v, std::true_type)
     {
         ::toml::floating_format_info fmt;
         fmt.prec = std::numeric_limits<U>::max_digits10;
+        if (std::isfinite(v)) {
+            const auto text = Converter<U>::to_string(v);
+            const auto epos = text.find_first_of("eE");
+            std::size_t digits = 0;
+            for (char c : text.substr(0, epos)) {
+                if (c >= '0' && c <= '9') {
+                    ++digits;
+                }
+            }
+            if (digits > 0) {
+                fmt.prec = digits;
+            }
+        }
         out = ::toml::ordered_value(v, fmt);
     }
     template <typename U>
-    static void assign(::toml::ordered_value& out, const U& v, std::false_type)
+    static void to_toml_value(::toml::ordered_value& out, const U& v, std::false_type)
     {
         out = v;
     }
@@ -85,16 +110,6 @@ private:
     void from_toml_value(double& out, const ::toml::ordered_value& in)
     {
         out = in.as_floating();
-    }
-
-    virtual void deserialize(std::shared_ptr<Parameter> p, const void* in) override
-    {
-        auto parameter = std::static_pointer_cast<TraitedParameter<T>>(p);
-        auto& tin = (*static_cast<const ::toml::ordered_value*>(in));
-        if (tin.is_empty()) { // null(toml11 扩展): 与 json/yaml 语义一致, 保持当前值
-            return;
-        }
-        from_toml_value(parameter->value, tin);
     }
 };
 
@@ -364,8 +379,6 @@ class TomlSerdes<T, typename std::enable_if<is_set<T>::value>::type> : public Se
 // PTR
 template <typename T>
 class TomlSerdes<T, typename std::enable_if<is_smart_ptr<T>::value>::type> : public Serdes {
-public:
-private:
     virtual void serialize(std::shared_ptr<const Parameter> p, void* out) const override
     {
         auto parameter = std::static_pointer_cast<const TraitedParameter<T>>(p);

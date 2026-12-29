@@ -1,6 +1,7 @@
 #include "definitions.hpp"
 #include "util.hpp"
 
+#include <cmath>
 #include <cstring>
 #include <memory>
 #include <string>
@@ -673,6 +674,57 @@ static void test_xml_strict_parse()
     CHECK(ep->get<bool>("t.b") == true);
 }
 
+// ---- 浮点 nan/inf/溢出边界: 字符串解析严格化 + toml/yaml/xml 往返 ----
+
+static void test_float_nan_inf_boundary()
+{
+    auto ep = create<TBasic>("t");
+
+    // 字符串解析: nan/inf 可反读; float 溢出/尾部垃圾拒绝
+    ep->set("t.d", "inf");
+    CHECK(std::isinf(ep->get<double>("t.d")));
+    ep->set("t.d", "-inf");
+    CHECK(std::isinf(ep->get<double>("t.d")));
+    ep->set("t.d", "nan");
+    CHECK(std::isnan(ep->get<double>("t.d")));
+    CHECK_THROW(ep->set("t.f", "1e40"), InvalidValueException);  // float 溢出(修复: 曾静默 inf)
+    CHECK_THROW(ep->set("t.f", "1.5x"), InvalidValueException);  // 尾部残留
+    CHECK_THROW(ep->set("t.d", "4.9e-324"), InvalidValueException); // 下溢 ERANGE
+    ep->set("t.f", "inf");
+    CHECK(std::isinf(ep->get<float>("t.f")));
+
+    // toml: nan/inf 原生支持, 往返精确
+    ep->unsafe_value()->d = std::numeric_limits<double>::infinity();
+    ep->unsafe_value()->f = -std::numeric_limits<float>::infinity();
+    ep->commit_value_changes();
+    const std::string toml = ep->to_toml();
+    CHECK_STR_CONTAINS(toml, "inf");
+    auto ep2 = create<TBasic>("t2");
+    ep2->from_toml(toml);
+    CHECK(std::isinf(ep2->value().d) && ep2->value().d > 0);
+    CHECK(std::isinf(ep2->value().f) && ep2->value().f < 0);
+
+    // yaml: .inf/.nan 往返
+    auto ep3 = create<TBasic>("t3");
+    ep3->from_yaml(ep->to_yaml());
+    CHECK(std::isinf(ep3->value().d));
+    CHECK(std::isinf(ep3->value().f));
+
+    // xml: Converter to_string -> strtod 往返
+    auto ep4 = create<TBasic>("t4");
+    ep4->from_xml(ep->to_xml());
+    CHECK(std::isinf(ep4->value().d));
+
+    // json: nlohmann 将非有限值序列化为 null -> 保持当前值(格式限制, 语义=读跳过)
+    auto ep5 = create<TBasic>("t5");
+    ep5->set("t5.d", "nan");
+    const std::string j5 = ep5->to_json();
+    CHECK_STR_CONTAINS(j5, "\"d\": null");
+    ep5->set("t5.d", "42");
+    ep5->from_json(j5);
+    CHECK(ep5->get<double>("t5.d") == 42); // null -> 保持当前值
+}
+
 int main()
 {
     test_numeric_string_parsing();
@@ -698,6 +750,7 @@ int main()
     test_skip_subtree();
     test_json_null_keeps_value();
     test_xml_strict_parse();
+    test_float_nan_inf_boundary();
     std::cout << "[OK] coverage" << std::endl;
     return 0;
 }

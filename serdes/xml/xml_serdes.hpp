@@ -17,59 +17,6 @@ namespace xvorin::serdes {
 
 // ---- 数值/文本转换 ----
 
-// 浮点数取最短可无损往返的十进制表示(与json/toml输出风格一致); 非有限值按默认精度输出
-template <typename T>
-inline std::string xml_float_to_text(T v)
-{
-    const auto max_digits = std::numeric_limits<T>::max_digits10;
-
-    std::stringstream fallback;
-    fallback << std::setprecision(max_digits) << v;
-    if (!std::isfinite(v)) {
-        return fallback.str();
-    }
-
-    for (int prec = 1; prec < max_digits; prec++) {
-        std::stringstream ss;
-        ss << std::setprecision(prec) << v;
-
-        T back {};
-        std::stringstream in(ss.str());
-        if ((in >> back) && back == v) {
-            return ss.str();
-        }
-    }
-
-    return fallback.str();
-}
-
-inline std::string xml_to_text(bool v)
-{
-    return v ? "true" : "false";
-}
-
-inline std::string xml_to_text(const std::string& v)
-{
-    return v;
-}
-
-inline std::string xml_to_text(double v)
-{
-    return xml_float_to_text(v);
-}
-
-inline std::string xml_to_text(float v)
-{
-    return xml_float_to_text(v);
-}
-
-// 其余算术类型(整型)走此模板
-template <typename T>
-inline std::string xml_to_text(T v)
-{
-    return std::to_string(v);
-}
-
 template <typename T, typename E = void> //[T]ype & [E]nable
 class XmlSerdes : public Serdes {
 };
@@ -81,7 +28,7 @@ class XmlSerdes<T, typename std::enable_if<is_basic<T>::value && !is_extension_b
     {
         auto parameter = std::static_pointer_cast<const TraitedParameter<T>>(p);
         auto& xout = (*static_cast<pugi::xml_node*>(out));
-        xout.text() = xml_to_text(parameter->value).c_str();
+        xout.text() = Converter<T>::to_string(parameter->value).c_str();
 
         xml_set_comment(xout, parameter->attris.comment);
     }
@@ -348,8 +295,6 @@ class XmlSerdes<T, typename std::enable_if<is_set<T>::value>::type> : public Ser
 // PTR
 template <typename T>
 class XmlSerdes<T, typename std::enable_if<is_smart_ptr<T>::value>::type> : public Serdes {
-public:
-private:
     virtual void serialize(std::shared_ptr<const Parameter> p, void* out) const override
     {
         auto parameter = std::static_pointer_cast<const TraitedParameter<T>>(p);
